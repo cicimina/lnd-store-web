@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LND Store</title>
+  <meta name="description" content="ร้านขายไอดีเกม ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./"><span class="brand-mark">L</span><span id="shopName">LND Store</span></a>
+      <nav class="nav">
+        <a href="#shop">สินค้า</a>
+        <a href="#how">วิธีสั่งซื้อ</a>
+        <a href="#contact">ติดต่อ</a>
+      </nav>
+    </div>
+  </header>
+
+  <div id="demoBanner" class="demo-banner" hidden>โหมดตัวอย่าง: ใช้ข้อมูลจำลอง ยังไม่ได้เชื่อมกับ Google Sheet</div>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <h1 id="heroTitle">LND Store</h1>
+        <p id="heroTagline" class="muted">ร้านขายไอดีเกม ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน</p>
+        <div class="hero-badges">
+          <span>⚡ ได้รหัสทันที</span><span>🔒 ตรวจสลิปอัตโนมัติ</span><span>💳 รองรับพร้อมเพย์และบัตร</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="shop" class="wrap section">
+      <div class="section-head">
+        <h2>สินค้าทั้งหมด</h2>
+        <div class="filters" id="filters"></div>
+      </div>
+      <div id="grid" class="grid"><p class="muted">กำลังโหลดสินค้า…</p></div>
+    </section>
+
+    <section id="how" class="wrap section">
+      <h2>วิธีสั่งซื้อ</h2>
+      <ol class="steps">
+        <li><b>เลือกสินค้า</b><span>กดซื้อและเลือกจำนวนที่ต้องการ</span></li>
+        <li><b>ชำระเงิน</b><span>สแกน QR พร้อมเพย์แล้วอัปโหลดสลิป หรือจ่ายด้วยบัตรผ่าน Stripe</span></li>
+        <li><b>รับรหัส</b><span>ระบบตรวจสอบและแสดง Username / Password ทันที</span></li>
+      </ol>
+    </section>
+
+    <section id="contact" class="wrap section">
+      <h2>ติดต่อร้าน</h2>
+      <p class="muted">มีปัญหาเรื่องไอดีหรือการชำระเงิน ทักแอดมินได้เลย พร้อมแนบรหัสอ้างอิงการชำระเงิน</p>
+      <div id="contactLinks" class="contact-links"></div>
+    </section>
+  </main>
+
+  <footer class="footer"><div class="wrap muted">© <span id="year"></span> <span id="footName">LND Store</span></div></footer>
+
+  <!-- หน้าต่างสั่งซื้อ -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <button class="modal-close" id="modalClose" aria-label="ปิด">×</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
