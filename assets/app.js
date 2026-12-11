@@ -27,8 +27,8 @@
 
   function demoApi(action, p) {
     const products = [
-      { id: "EN|ดองล้วน1200โรล", type: "EN", name: "ดองล้วน1200โรล", price: 150, stock: 2, image: "", desc: "ไอดีเซิร์ฟ EN ดองทรัพยากรล้วน พร้อมสุ่ม 1200 โรล" },
-      { id: "JP|ดองล้วน1700โรล", type: "JP", name: "ดองล้วน1700โรล", price: 200, stock: 2, image: "", desc: "ไอดีเซิร์ฟ JP ดองทรัพยากรล้วน พร้อมสุ่ม 1700 โรล" },
+      { id: "EN|ดองล้วน1200โรล", type: "EN", name: "ดองล้วน1200โรล", price: 100, stock: 2, image: "", desc: "ไอดีเซิร์ฟ EN ดองทรัพยากรล้วน พร้อมสุ่ม 1200 โรล" },
+      { id: "JP|ดองล้วน1700โรล", type: "JP", name: "ดองล้วน1700โรล", price: 150, stock: 2, image: "", desc: "ไอดีเซิร์ฟ JP ดองทรัพยากรล้วน พร้อมสุ่ม 1700 โรล" },
     ];
     return new Promise((res) => setTimeout(() => {
       if (action === "stock") return res({ ok: true, products, promptpay: "0812345678", stripe: true });
