@@ -38,6 +38,12 @@ function setting(name) {
   return PropertiesService.getScriptProperties().getProperty(name) || SETTINGS[name] || "";
 }
 
+// ชีต "สต๊อก": ใช้ได้ทั้งสคริปต์ที่ผูกกับชีต และสคริปต์แยก (script.new) ที่ไม่ไปทับโค้ดเว็บเดิม
+const SHEET_ID = "1-mJqdeJq0YPjqUPKVqSctGnUbPfIOmsjFMEQ6Jpqraw";
+function book() {
+  return SpreadsheetApp.getActive() || SpreadsheetApp.openById(SHEET_ID);
+}
+
 const STOCK_SHEET = "Stock";
 const HISTORY_SHEET = "History";
 const READY = "พร้อมขาย";
@@ -90,7 +96,7 @@ function getStock() {
 }
 
 function readStock() {
-  const sh = SpreadsheetApp.getActive().getSheetByName(STOCK_SHEET);
+  const sh = book().getSheetByName(STOCK_SHEET);
   const values = sh.getDataRange().getValues();
   const h = values[0].map(String);
   const c = {
@@ -112,7 +118,7 @@ function readStock() {
 
 // ---------------- order core ----------------
 function findHistory(ref) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(HISTORY_SHEET);
+  const sh = book().getSheetByName(HISTORY_SHEET);
   const values = sh.getDataRange().getValues();
   return values.slice(1).filter((r) => String(r[1]) === ref).map((r) => String(r[3] || ""));
 }
@@ -134,7 +140,7 @@ function fulfil(ref, productId, qty) {
     const ready = readStock().filter((r) => r.key === productId && r.status === READY);
     if (ready.length < qty) return { ok: false, outOfStock: true, error: "สินค้าไม่พอ กรุณาติดต่อแอดมิน" };
 
-    const ss = SpreadsheetApp.getActive();
+    const ss = book();
     const stock = ss.getSheetByName(STOCK_SHEET);
     const hist = ss.getSheetByName(HISTORY_SHEET);
     if (!hist.getRange(1, 4).getValue()) hist.getRange(1, 4).setValue("Username");
@@ -169,10 +175,19 @@ function easyslip(kind, image, key) {
       method: "post", headers: { Authorization: "Bearer " + key }, payload: { file: blob }, muteHttpExceptions: true,
     });
   } else {
-    res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify", {
+    // ลิงก์เดียวกับโค้ดเว็บเดิมที่ใช้งานได้อยู่ (ตรวจได้ทั้งธนาคารและทรูที่ผูกบัญชีไว้) ถ้าไม่ได้ค่อยลองลิงก์สำรอง
+    const b64 = image.replace(/^data:[^,]+,/, "");
+    res = UrlFetchApp.fetch("https://developer.easyslip.com/api/v1/verify", {
       method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + key },
-      payload: JSON.stringify({ data: image }), muteHttpExceptions: true,
+      payload: JSON.stringify({ image: b64 }), muteHttpExceptions: true,
     });
+    const code = res.getResponseCode();
+    if (code === 404 || code === 405 || code >= 500) {
+      res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify", {
+        method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + key },
+        payload: JSON.stringify({ data: image }), muteHttpExceptions: true,
+      });
+    }
   }
   try { return JSON.parse(res.getContentText() || "{}"); } catch (e) { return { status: res.getResponseCode(), message: "bad_response" }; }
 }
@@ -200,16 +215,17 @@ function verifySlip(body) {
   }
   const isTW = kind === "truemoney";
   const d = r.data;
-  const ref = isTW ? "TW:" + d.transactionId : String(d.transRef);
+  const ref = isTW ? "TW:" + d.transactionId : String(d.transRef || d.transactionId);
 
   // สลิปที่เคยใช้แล้ว: คืนไอดีเดิมให้ (กรณีลูกค้าปิดหน้าไป) แทนที่จะขายใหม่
   const already = findHistory(ref);
   if (already.length) return { ok: true, ref, items: itemsFromUsernames(already), repeat: true };
 
-  const amount = Number(isTW ? d.amount : d.amount && d.amount.amount);
+  const amount = Number(d.amount && typeof d.amount === "object" ? d.amount.amount : d.amount);
   if (!(amount >= p.price)) return { ok: false, error: `ยอดในสลิป ฿${amount} ไม่ถึงราคา ฿${p.price}` };
 
-  const ageH = (Date.now() - new Date(d.date).getTime()) / 36e5;
+  const when = d.time && !/T/.test(String(d.date)) ? new Date(d.date + "T" + d.time + "+07:00") : new Date(d.date);
+  const ageH = (Date.now() - when.getTime()) / 36e5;
   if (ageH > SLIP_MAX_AGE_HOURS) return { ok: false, error: "สลิปนี้เก่าเกินไป" };
 
   // ตรวจว่าโอนเข้าบัญชีร้าน: ชื่อผู้รับต้องมีคำใน RECEIVER_NAME (ใส่ได้หลายคำ คั่นด้วย ,)
@@ -217,7 +233,7 @@ function verifySlip(body) {
   const rc = d.receiver || {};
   const want = (setting("RECEIVER_NAME") || "").split(",").map((x) => x.trim()).filter(Boolean);
   const names = isTW ? String(rc.name || "") : [rc.account && rc.account.name && rc.account.name.th, rc.account && rc.account.name && rc.account.name.en, rc.displayName, rc.name].filter(Boolean).join(" ");
-  const nameOk = !want.length || want.some((w) => names.toLowerCase().indexOf(w.toLowerCase()) !== -1);
+  const nameOk = !want.length || !names || want.some((w) => names.toLowerCase().indexOf(w.toLowerCase()) !== -1);
   let phoneOk = true;
   const tm = (setting("TRUEMONEY_NUMBER") || "").replace(/\D/g, "");
   const rp = String(rc.phone || "").replace(/\D/g, "");
