@@ -258,3 +258,7 @@ h1, h2, h3 { margin: 0; line-height: 1.3; color: #f4ecd9; }
 .card .feat { white-space: normal; overflow: visible; }
 .card .btn-gold span { white-space: nowrap; }
 @media (max-width: 600px) { .card .btn-gold { padding: 0 12px; gap: 6px; } }
+
+/* ส่วนหัวและแท็บเลื่อนหายไปตามหน้าเว็บ ไม่ค้างบังจอ */
+.top { position: relative; }
+html { scroll-padding-top: 12px; }
