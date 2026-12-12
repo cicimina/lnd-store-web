@@ -5,21 +5,20 @@
   const $ = (s, el = document) => el.querySelector(s);
   const fmt = (n) => Number(n).toLocaleString("th-TH");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
 
-  let STORE = { products: [], promptpay: "", stripe: false };
-  let filter = "ทั้งหมด";
+  let STORE = { products: [], promptpay: "", truemoney: "", stripe: false };
 
-  // ---------- API ----------
+  // ---------------- API ----------------
   async function api(action, payload) {
-    if (DEMO) return demoApi(action, payload);
-    if (!payload) {
-      const r = await fetch(`${CFG.API_URL}?action=${encodeURIComponent(action)}`);
-      return r.json();
-    }
-    // text/plain เพื่อไม่ให้เบราว์เซอร์ส่ง preflight (Apps Script ไม่รองรับ OPTIONS)
+    if (DEMO) return demoApi(action, payload || {});
+    if (!payload) return (await fetch(`${CFG.API_URL}?action=${encodeURIComponent(action)}`)).json();
     const r = await fetch(CFG.API_URL, {
       method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      headers: { "Content-Type": "text/plain;charset=utf-8" }, // ไม่มี preflight
       body: JSON.stringify({ action, ...payload }),
     });
     return r.json();
@@ -27,222 +26,315 @@
 
   function demoApi(action, p) {
     const products = [
-      { id: "EN|ดองล้วน1200โรล", type: "EN", name: "ดองล้วน1200โรล", price: 100, stock: 2, image: "", desc: "ไอดีเซิร์ฟ EN ดองทรัพยากรล้วน พร้อมสุ่ม 1200 โรล" },
-      { id: "JP|ดองล้วน1700โรล", type: "JP", name: "ดองล้วน1700โรล", price: 150, stock: 2, image: "", desc: "ไอดีเซิร์ฟ JP ดองทรัพยากรล้วน พร้อมสุ่ม 1700 โรล" },
+      { id: "EN|ดองล้วน1200โรล", type: "EN", name: "ดองล้วน1200โรล", feat: "1,200 โรล เซิร์ฟเวอร์ EN", price: 100, fastPrice: 105, stock: 2 },
+      { id: "JP|ดองล้วน1700โรล", type: "JP", name: "ดองล้วน1700โรล", feat: "1,700 โรล เซิร์ฟเวอร์ JP", price: 150, fastPrice: 155, stock: 2 },
     ];
     return new Promise((res) => setTimeout(() => {
-      if (action === "stock") return res({ ok: true, products, promptpay: "0812345678", stripe: true });
-      const qty = p.qty || 1;
-      const items = Array.from({ length: qty }, (_, i) => ({ username: `DemoUser${i + 1}`, password: `demo${1000 + i}` }));
-      if (action === "verifySlip" || action === "stripeConfirm") return res({ ok: true, ref: "DEMO-REF-123456", items });
-      if (action === "stripeCheckout") return res({ ok: false, error: "โหมดตัวอย่าง: ยังไม่ได้ใส่ Stripe key จึงยังเปิดหน้าจ่ายบัตรจริงไม่ได้" });
+      if (action === "stock") return res({ ok: true, products, promptpay: "0812345678", truemoney: "0812345678", stripe: true });
+      if (action === "checkPromo") return res(String(p.code).toUpperCase() === "DEMO10" ? { ok: true, label: "ลด ฿10", amountOff: 10 } : { ok: false, error: "ไม่พบโค้ดนี้ (ลองใช้ DEMO10)" });
+      if (action === "verifySlip") return res({ ok: true, ref: "DEMO-" + Date.now().toString(36).toUpperCase(), items: [{ username: "DemoUser01", password: "12345678" }] });
+      if (action === "stripeCheckout") return res({ ok: false, error: "โหมดตัวอย่าง: ยังไม่ได้ใส่ Stripe key จึงยังเปิดหน้าสแกน PromptPay ของ Stripe ไม่ได้" });
       res({ ok: false, error: "unknown action" });
     }, 700));
   }
 
-  // ---------- PromptPay QR ----------
+  // ---------------- PromptPay QR ----------------
   function crc16(s) {
-    let crc = 0xffff;
+    let c = 0xffff;
     for (let i = 0; i < s.length; i++) {
-      crc ^= s.charCodeAt(i) << 8;
-      for (let j = 0; j < 8; j++) crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
-      crc &= 0xffff;
+      c ^= s.charCodeAt(i) << 8;
+      for (let j = 0; j < 8; j++) c = c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1;
+      c &= 0xffff;
     }
-    return crc.toString(16).toUpperCase().padStart(4, "0");
+    return c.toString(16).toUpperCase().padStart(4, "0");
   }
   const tlv = (id, v) => id + String(v.length).padStart(2, "0") + v;
   function promptpayPayload(target, amount) {
-    let t = String(target).replace(/\D/g, "");
-    let acc;
-    if (t.length >= 15) acc = tlv("03", t);
-    else if (t.length >= 13) acc = tlv("02", t);
-    else acc = tlv("01", ("0000000000000" + t.replace(/^0/, "66")).slice(-13));
-    const merchant = tlv("00", "A000000677010111") + acc;
-    let p = tlv("00", "01") + tlv("01", "12") + tlv("29", merchant) + tlv("53", "764") + tlv("58", "TH");
+    const t = String(target).replace(/\D/g, "");
+    const acc = t.length >= 15 ? tlv("03", t) : t.length >= 13 ? tlv("02", t) : tlv("01", ("0000000000000" + t.replace(/^0/, "66")).slice(-13));
+    let p = tlv("00", "01") + tlv("01", "12") + tlv("29", tlv("00", "A000000677010111") + acc) + tlv("53", "764") + tlv("58", "TH");
     if (amount) p += tlv("54", Number(amount).toFixed(2));
     p += "6304";
     return p + crc16(p);
   }
-  function qrImg(text) {
-    const q = qrcode(0, "M");
-    q.addData(text); q.make();
-    return q.createDataURL(6, 2);
+  function qrImg(text) { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(6, 2); }
+
+  // ---------------- Mirror art ----------------
+  function mirror(type, c1, c2, sub) {
+    const id = "m" + type.replace(/\W/g, "");
+    const pt = (a, rx, ry) => { const r = (a * Math.PI) / 180; return [(150 + Math.cos(r) * rx).toFixed(1), (222 + Math.sin(r) * ry).toFixed(1)]; };
+    const curls = [30, 60, 120, 150, 210, 240, 300, 330].map((a) => {
+      const [x, y] = pt(a, 132, 176);
+      return `<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="url(#g${id})" stroke-width="3"/><circle cx="${x}" cy="${y}" r="4" fill="url(#g${id})"/>`;
+    }).join("");
+    const studs = [0, 180].map((a) => {
+      const [x, y] = pt(a, 128, 172);
+      return `<rect x="${x - 7}" y="${y - 7}" width="14" height="14" transform="rotate(45 ${x} ${y})" fill="url(#g${id})"/>`;
+    }).join("");
+    return `<svg viewBox="0 0 300 420" role="img" aria-label="กระจก ${type}">
+      <defs>
+        <linearGradient id="g${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3dfa8"/><stop offset=".5" stop-color="#c4a064"/><stop offset="1" stop-color="#8a6a3a"/></linearGradient>
+        <radialGradient id="i${id}" cx=".5" cy=".42" r=".65"><stop offset="0" stop-color="${c2}"/><stop offset="1" stop-color="#0f1016"/></radialGradient>
+        <clipPath id="c${id}"><ellipse cx="150" cy="222" rx="104" ry="146"/></clipPath>
+      </defs>
+      <path d="M150 22 l14 30 l22-26 l2 34 l28-14 l-12 30 h-108 l-12-30 l28 14 l2-34 l22 26 Z" fill="none" stroke="url(#g${id})" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="143" y="42" width="14" height="14" transform="rotate(45 150 49)" fill="${c1}"/>
+      ${curls}
+      <ellipse cx="150" cy="222" rx="124" ry="168" fill="none" stroke="url(#g${id})" stroke-width="9"/>
+      <ellipse cx="150" cy="222" rx="112" ry="154" fill="none" stroke="url(#g${id})" stroke-width="2"/>
+      ${studs}
+      <ellipse cx="150" cy="222" rx="104" ry="146" fill="url(#i${id})"/>
+      <g clip-path="url(#c${id})" fill="${c1}">
+        <path d="M30 170 C90 140 150 200 280 150 L280 175 C150 225 90 165 30 195Z" opacity=".22"/>
+        <path d="M20 250 C100 215 170 280 290 230 L290 255 C170 305 100 240 20 275Z" opacity=".18"/>
+        <path d="M20 320 C110 290 170 340 290 300 L290 322 C170 362 110 312 20 342Z" opacity=".14"/>
+      </g>
+      <path d="M150 112 c-28 0 -46 18 -46 46 c0 34 22 64 46 74 c24-10 46-40 46-74 c0-28 -18-46 -46-46Z" fill="${c1}" opacity=".5"/>
+      <path d="M118 158 l22 8 l-22 4Z M182 158 l-22 8 l22 4Z" fill="${c2}"/>
+      <path d="M140 200 h20" stroke="${c2}" stroke-width="3"/>
+      <ellipse cx="150" cy="222" rx="104" ry="146" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="2"/>
+      <text x="150" y="288" text-anchor="middle" font-family="Cormorant Garamond, Georgia, serif" font-size="60" font-weight="600" fill="#f4ecd9">${type}</text>
+      <path d="M108 300 h84" stroke="#f4ecd9" stroke-width="1.5" opacity=".7"/>
+      <path d="M150 309 l12 4 l-12 4 l-12 -4Z" fill="#e9d3a1"/>
+      <text x="150" y="338" text-anchor="middle" font-family="sans-serif" font-size="10" letter-spacing="2" fill="#e9e3d6">${sub}</text>
+      <rect x="140" y="381" width="20" height="20" transform="rotate(45 150 391)" fill="#14131b" stroke="url(#g${id})" stroke-width="3"/>
+      <rect x="145" y="386" width="10" height="10" transform="rotate(45 150 391)" fill="${c1}"/>
+    </svg>`;
+  }
+  const THEME = {
+    EN: { c1: "#8fd45e", c2: "#27452b", sub: "ENGLISH WORLD", server: "English server", cls: "en", star: "var(--en)" },
+    JP: { c1: "#9d7cf0", c2: "#332858", sub: "JAPANESE WORLD", server: "Japanese server", cls: "jp", star: "var(--jp)" },
+  };
+  const theme = (t) => THEME[t] || THEME.EN;
+
+  // ---------------- Render ----------------
+  function renderServers() {
+    const list = STORE.products;
+    if (!list.length) { $("#servers").innerHTML = `<p class="muted center">ยังไม่มีสินค้า</p>`; return; }
+    $("#servers").innerHTML = list.map((p) => {
+      const th = theme(p.type), out = !p.stock;
+      return `<div class="server">
+        <button class="mirror" data-buy="${esc(p.id)}" ${out ? "disabled" : ""} aria-label="เลือก ${esc(p.type)}">${mirror(esc(p.type), th.c1, th.c2, th.sub)}</button>
+        <p class="mirror-hint">แตะกระจกเพื่อเลือก ${esc(p.type)} <b style="color:${th.star}">✦</b></p>
+        <article class="card ${th.cls}">
+          <div class="kicker">${th.server}</div>
+          <div class="avail ${out ? "out" : ""}">${out ? "สินค้าหมด" : `พร้อมขาย ${p.stock} ไอดี`}</div>
+          <h3>เซิร์ฟเวอร์ ${esc(p.type)}</h3>
+          <div class="pname">${esc(p.name)}</div>
+          <div class="feat">${esc(p.feat || "")}</div>
+          <hr>
+          <div class="price-big">฿ ${fmt(p.fastPrice)}<small>Fast Track</small></div>
+          <div class="price-reg">ทั่วไป ฿${fmt(p.price)}</div>
+          <button class="btn-gold" data-buy="${esc(p.id)}" ${out ? "disabled" : ""}><span>${out ? "สินค้าหมด" : "เลือก " + esc(p.type)}</span><span>→</span></button>
+        </article>
+      </div>`;
+    }).join("");
+    $("#footPrices").innerHTML = "Fast Track " + list.map((p) => `${esc(p.type)} ฿${fmt(p.fastPrice)}`).join(" · ") +
+      "<br>ทั่วไป " + list.map((p) => `${esc(p.type)} ฿${fmt(p.price)}`).join(" · ");
   }
 
-  // ---------- Render ----------
-  function renderFilters() {
-    const types = ["ทั้งหมด", ...new Set(STORE.products.map((p) => p.type))];
-    $("#filters").innerHTML = types.map((t) => `<button class="chip ${t === filter ? "active" : ""}" data-f="${esc(t)}">${esc(t)}</button>`).join("");
-  }
-  function renderGrid() {
-    const list = STORE.products.filter((p) => filter === "ทั้งหมด" || p.type === filter);
-    if (!list.length) { $("#grid").innerHTML = `<p class="muted">ยังไม่มีสินค้า</p>`; return; }
-    $("#grid").innerHTML = list.map((p) => `
-      <article class="card">
-        <div class="card-img" style="${p.image ? `background-image:url('${esc(p.image)}')` : ""}">${p.image ? "" : esc(p.type)}</div>
-        <div class="card-body">
-          <span class="tag ${p.type === "JP" ? "jp" : ""}">${esc(p.type)}</span>
-          <h3>${esc(p.name)}</h3>
-          <div class="desc">${esc(p.desc || "")}</div>
-          <div class="card-foot">
-            <div><div class="price">฿${fmt(p.price)}</div><div class="stock ${p.stock ? "" : "out"}">${p.stock ? `เหลือ ${p.stock} ไอดี` : "สินค้าหมด"}</div></div>
-            <button class="btn" data-buy="${esc(p.id)}" ${p.stock ? "" : "disabled"}>${p.stock ? "ซื้อเลย" : "หมด"}</button>
-          </div>
-        </div>
-      </article>`).join("");
-  }
-
-  async function load() {
+  async function loadStock() {
     try {
       const r = await api("stock");
-      if (!r.ok) throw new Error(r.error || "โหลดสินค้าไม่สำเร็จ");
+      if (!r.ok) throw new Error(r.error || "โหลดสต๊อกไม่สำเร็จ");
       STORE = r;
-      renderFilters(); renderGrid();
+      renderServers();
     } catch (e) {
-      $("#grid").innerHTML = `<div class="msg err">โหลดสินค้าไม่สำเร็จ: ${esc(e.message)}</div>`;
+      if (!STORE.products.length) $("#servers").innerHTML = `<div class="msg err">โหลดสต๊อกไม่สำเร็จ: ${esc(e.message)}</div>`;
     }
   }
 
-  // ---------- Modal / checkout ----------
+  // ---------------- Orders ("ตะกร้าของฉัน") ----------------
+  const orders = () => store.get("lnd_orders", []);
+  function saveOrder(o) { const list = orders().filter((x) => x.ref !== o.ref); list.unshift(o); store.set("lnd_orders", list.slice(0, 30)); renderCart(); }
+  function renderCart() {
+    const n = orders().length;
+    $("#cartSub").textContent = n ? `คำสั่งซื้อ ${n} รายการ` : "ยังไม่มีรายการ";
+    $("#cartBtn").classList.toggle("has", !!n);
+  }
+  function credHtml(items) {
+    return items.map((it, i) => `<div class="cred">
+      <div class="muted" style="font-size:13px">ไอดีที่ ${i + 1}</div>
+      <div class="kv"><span>User: ${esc(it.username)}</span><button class="copy" data-copy="${esc(it.username)}">คัดลอก</button></div>
+      <div class="kv"><span>Pass: ${esc(it.password)}</span><button class="copy" data-copy="${esc(it.password)}">คัดลอก</button></div></div>`).join("");
+  }
+  function openOrders() {
+    const list = orders();
+    openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">ตะกร้าของฉัน</h2>
+      ${list.length ? list.map((o) => `<div class="order"><b>${esc(o.title)}</b> <span class="muted">· ${esc(o.date)} · อ้างอิง ${esc(o.ref)}</span>${credHtml(o.items)}</div>`).join("")
+        : `<p class="muted">ยังไม่มีคำสั่งซื้อในเบราว์เซอร์นี้</p>`}
+      <p class="hint" style="margin-top:14px">รายการนี้เก็บไว้ในเบราว์เซอร์นี้เท่านั้น ถ้าเปลี่ยนเครื่อง อัปโหลดสลิปเดิมอีกครั้งเพื่อดูรหัสได้</p>`);
+  }
+
+  // ---------------- Modal ----------------
   const modal = $("#modal"), body = $("#modalBody");
-  const openModal = (html) => { body.innerHTML = html; modal.hidden = false; };
-  const closeModal = () => { modal.hidden = true; body.innerHTML = ""; };
+  const openModal = (h) => { body.innerHTML = h; modal.hidden = false; document.body.style.overflow = "hidden"; };
+  const closeModal = () => { modal.hidden = true; body.innerHTML = ""; document.body.style.overflow = ""; };
   $("#modalClose").onclick = closeModal;
   modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+
+  const ICON_QR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4M20 17v.01"/></svg>`;
+  const ICON_UP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 15V4m0 0-4 4m4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>`;
+  const contactUrl = () => CFG.CONTACT_URL || "#";
 
   function openCheckout(id) {
     const p = STORE.products.find((x) => x.id === id);
-    if (!p) return;
-    const state = { qty: 1, method: "promptpay", file: null };
-    const total = () => p.price * state.qty;
+    if (!p || !p.stock) return;
+    const st = { method: STORE.stripe ? "fast" : "general", sub: "bank", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: "choose" };
+    const price = () => st.method === "fast" ? Math.max(0, p.fastPrice - (st.promo ? st.promo.amountOff : 0)) : p.price;
+    const head = () => `<div class="m-kicker">L&amp;D GACHA SHOP</div>
+      <h2 class="m-title">ไอดีเซิร์ฟเวอร์ ${esc(p.type)}</h2><hr class="m-line">
+      <div class="m-prod"><div class="m-badge">${esc(p.type)}</div><div><b>${esc(p.name)}</b><small>Disney Twisted-Wonderland</small></div><div class="m-price">฿${fmt(price())}</div></div><hr class="m-line">`;
 
     const draw = () => {
-      openModal(`
-        <span class="tag ${p.type === "JP" ? "jp" : ""}">${esc(p.type)}</span>
-        <h3 style="margin-top:8px">${esc(p.name)}</h3>
-        <div class="row"><span class="muted">จำนวน</span>
-          <div class="qty"><button data-q="-1">−</button><input id="qty" value="${state.qty}" inputmode="numeric"><button data-q="1">+</button></div></div>
-        <div class="row"><span class="muted">ยอดชำระ</span><span class="price">฿${fmt(total())}</span></div>
-        <div class="tabs">
-          <button class="chip ${state.method === "promptpay" ? "active" : ""}" data-m="promptpay">พร้อมเพย์ / โอน</button>
-          <button class="chip ${state.method === "stripe" ? "active" : ""}" data-m="stripe" ${STORE.stripe ? "" : "disabled"}>บัตรเครดิต</button>
-        </div>
-        <div id="payArea"></div>
-        <div id="payMsg"></div>`);
-      drawPay();
+      if (st.stage === "pay") return drawPay();
+      openModal(`${head()}
+        <p class="m-note">เลือกช่องทางชำระเงินได้เลย ไม่ต้องเข้าสู่ระบบและไม่มีเวลานับถอยหลัง ระบบจะเลือกไอดีให้หลังยืนยันการชำระเงิน</p>
+        <div class="m-label">ช่องทางชำระเงิน</div>
+        <button class="opt ${st.method === "fast" ? "on" : ""}" data-m="fast" ${STORE.stripe ? "" : "disabled"}>${ICON_QR}
+          <span><b>Fast Track · PromptPay · ฿${fmt(p.fastPrice)}</b><small>Stripe สร้าง QR ตามคำสั่งซื้อ • ไม่ต้องแนบสลิป</small></span></button>
+        <button class="opt ${st.method === "general" ? "on" : ""}" data-m="general">${ICON_UP}
+          <span><b>แบบทั่วไป · ฿${fmt(p.price)}</b><small>ธนาคารหรือ TrueMoney • แนบสลิปตรวจด้วย EasySlip</small></span></button>
+        ${st.method === "general" ? `
+          <button class="opt sub-opt ${st.sub === "bank" ? "on" : ""}" data-s="bank"><b>ธนาคาร · พร้อมเพย์</b></button>
+          <button class="opt sub-opt ${st.sub === "truemoney" ? "on" : ""}" data-s="truemoney" ${STORE.truemoney ? "" : "disabled"}><b>TrueMoney Wallet</b></button>` : `
+          <div class="promo"><div class="promo-head"><b>โค้ดโปรโมชั่น</b><span>เฉพาะ Fast Track</span></div>
+            <div class="promo-row"><input class="input" id="promo" placeholder="กรอกโค้ดของคุณ" value="${esc(st.promo ? st.promo.code : "")}"><button class="btn-olive" id="promoBtn">ใช้โค้ด</button></div>
+            <div id="promoMsg">${st.promo ? `<div class="msg ok">${esc(st.promo.label)}</div>` : ""}</div></div>
+          <div class="m-label" style="font-size:19px;color:#f4ecd9">อีเมลสำหรับชำระเงิน</div>
+          <input class="input email" id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(st.email)}">
+          <label class="check"><input type="checkbox" id="remember" ${st.remember ? "checked" : ""}> จำอีเมลในเบราว์เซอร์นี้สำหรับครั้งต่อไป</label>
+          <p class="hint">กรอกครั้งแรก แล้วระบบจะจำหลังสร้าง QR สำเร็จ • รับไอดีบนหน้าเว็บนี้</p>`}
+        <div id="payMsg"></div>
+        <button class="btn-gold center" id="goPay" style="margin-top:8px"><span>ไปชำระเงิน</span><span>→</span></button>
+        <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
     };
 
     const drawPay = () => {
-      const area = $("#payArea");
-      if (state.method === "promptpay") {
-        area.innerHTML = `
-          ${STORE.promptpay ? `<div class="qr-box"><img alt="QR พร้อมเพย์" src="${qrImg(promptpayPayload(STORE.promptpay, total()))}"></div>
-          <p class="muted" style="text-align:center;margin:0">สแกนจ่าย ฿${fmt(total())} แล้วอัปโหลดสลิปด้านล่าง</p>` : `<div class="msg info">โอนเงินตามยอด แล้วอัปโหลดสลิป</div>`}
-          <label class="drop"><input type="file" id="slip" accept="image/*"><span id="slipName">${state.file ? esc(state.file.name) : "แตะเพื่อเลือกรูปสลิป"}</span></label>
-          <button class="btn block" id="paySlip" ${state.file ? "" : "disabled"}>ตรวจสลิปและรับไอดี</button>`;
-        $("#slip").onchange = (e) => { state.file = e.target.files[0] || null; drawPay(); };
-        $("#paySlip").onclick = () => submitSlip(p, state);
-      } else {
-        area.innerHTML = `<p class="muted">ระบบจะพาไปหน้าชำระเงินของ Stripe เมื่อจ่ายสำเร็จจะกลับมาหน้านี้พร้อมรหัสไอดี</p>
-          <button class="btn block" id="payStripe">จ่ายด้วยบัตร ฿${fmt(total())}</button>`;
-        $("#payStripe").onclick = () => submitStripe(p, state);
-      }
+      const isBank = st.sub === "bank";
+      openModal(`${head()}
+        ${isBank && STORE.promptpay ? `<div class="qr"><img alt="QR พร้อมเพย์" src="${qrImg(promptpayPayload(STORE.promptpay, price()))}"></div>
+          <p class="pay-info">สแกนจ่าย <b>฿${fmt(price())}</b><br><span class="muted">พร้อมเพย์ ${esc(STORE.promptpay)}</span></p>` :
+          `<p class="pay-info">โอนเข้า TrueMoney Wallet <b>${esc(STORE.truemoney)}</b><br>ยอด <b>฿${fmt(price())}</b></p>`}
+        <label class="drop"><input type="file" id="slip" accept="image/*"><span>${st.file ? "📎 " + esc(st.file.name) : "แตะเพื่อแนบรูปสลิป"}</span></label>
+        <div id="payMsg"></div>
+        <button class="btn-gold center" id="sendSlip" ${st.file ? "" : "disabled"}><span>ตรวจสลิปและรับไอดี</span><span>→</span></button>
+        <a class="m-contact" href="#" id="back">← เปลี่ยนช่องทางชำระเงิน</a>`);
     };
 
     body.onclick = (e) => {
-      const q = e.target.closest("[data-q]"), m = e.target.closest("[data-m]");
-      if (q) { state.qty = Math.min(p.stock, Math.max(1, state.qty + Number(q.dataset.q))); draw(); }
-      if (m && !m.disabled) { state.method = m.dataset.m; draw(); }
+      const m = e.target.closest("[data-m]"), s = e.target.closest("[data-s]");
+      if (m && !m.disabled) { saveFields(); st.method = m.dataset.m; return draw(); }
+      if (s && !s.disabled) { st.sub = s.dataset.s; return draw(); }
+      if (e.target.closest("#back")) { e.preventDefault(); st.stage = "choose"; st.file = null; return draw(); }
+      if (e.target.closest("#promoBtn")) return applyPromo();
+      if (e.target.closest("#goPay")) return goPay();
+      if (e.target.closest("#sendSlip")) return sendSlip();
     };
-    body.onchange = (e) => {
-      if (e.target.id === "qty") { state.qty = Math.min(p.stock, Math.max(1, parseInt(e.target.value, 10) || 1)); draw(); }
-    };
+    body.onchange = (e) => { if (e.target.id === "slip") { st.file = e.target.files[0] || null; drawPay(); } };
+
+    function saveFields() {
+      const em = $("#email"), rm = $("#remember");
+      if (em) st.email = em.value.trim();
+      if (rm) st.remember = rm.checked;
+    }
+    const msg = (h, cls = "err") => { const el = $("#payMsg"); if (el) el.innerHTML = h ? `<div class="msg ${cls}">${h}</div>` : ""; };
+    const busy = (on) => { const b = $("#goPay") || $("#sendSlip"); if (b) b.disabled = on; msg(""); if (on) $("#payMsg").innerHTML = `<div class="spin"></div>`; };
+
+    async function applyPromo() {
+      saveFields();
+      const code = $("#promo").value.trim();
+      if (!code) return;
+      $("#promoMsg").innerHTML = `<div class="spin"></div>`;
+      try {
+        const r = await api("checkPromo", { code, productId: p.id });
+        if (!r.ok) { st.promo = null; draw(); $("#promo").value = code; $("#promoMsg").innerHTML = `<div class="msg err">${esc(r.error || "ใช้โค้ดไม่ได้")}</div>`; return; }
+        st.promo = { code, label: r.label, amountOff: Number(r.amountOff) || 0 };
+        draw();
+      } catch (err) { $("#promoMsg").innerHTML = `<div class="msg err">เชื่อมต่อไม่สำเร็จ</div>`; }
+    }
+
+    async function goPay() {
+      saveFields();
+      if (st.method === "general") { st.stage = "pay"; return draw(); }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
+      busy(true);
+      try {
+        const r = await api("stripeCheckout", { productId: p.id, email: st.email, promo: st.promo ? st.promo.code : "", returnUrl: location.origin + location.pathname });
+        if (!r.ok) { busy(false); return msg(esc(r.error || "สร้างรายการชำระเงินไม่สำเร็จ")); }
+        store.set("lnd_email", st.remember ? st.email : "");
+        location.href = r.url;
+      } catch (err) { busy(false); msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    }
+
+    async function sendSlip() {
+      if (st.file.size > 4 * 1024 * 1024) return msg("ไฟล์สลิปใหญ่เกิน 4MB");
+      busy(true);
+      try {
+        const image = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(st.file); });
+        const r = await api("verifySlip", { productId: p.id, method: st.sub, image });
+        if (!r.ok) { busy(false); return msg(esc(r.error || "ตรวจสลิปไม่ผ่าน")); }
+        done(`ไอดีเซิร์ฟเวอร์ ${p.type} · ${p.name}`, r);
+      } catch (err) { busy(false); msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    }
     draw();
   }
 
-  const showMsg = (html, cls = "err") => { $("#payMsg").innerHTML = `<div class="msg ${cls}">${html}</div>`; };
-  const busy = (on) => { const a = $("#payArea"); if (a) a.style.opacity = on ? .4 : 1; if (on) showMsg(`<div class="spinner"></div>`, "info"); };
-
-  function toBase64(file) {
-    return new Promise((res, rej) => {
-      const r = new FileReader();
-      r.onload = () => res(r.result);
-      r.onerror = rej;
-      r.readAsDataURL(file);
-    });
-  }
-
-  async function submitSlip(p, state) {
-    if (state.file.size > 4 * 1024 * 1024) return showMsg("ไฟล์สลิปใหญ่เกิน 4MB");
-    busy(true);
-    try {
-      const image = await toBase64(state.file);
-      const r = await api("verifySlip", { productId: p.id, qty: state.qty, image });
-      if (!r.ok) { busy(false); return showMsg(esc(r.error || "ตรวจสลิปไม่ผ่าน")); }
-      showResult(p, r);
-      load();
-    } catch (e) { busy(false); showMsg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
-  }
-
-  async function submitStripe(p, state) {
-    busy(true);
-    try {
-      const back = location.origin + location.pathname;
-      const r = await api("stripeCheckout", { productId: p.id, qty: state.qty, returnUrl: back });
-      if (!r.ok) { busy(false); return showMsg(esc(r.error || "สร้างรายการชำระเงินไม่สำเร็จ")); }
-      location.href = r.url;
-    } catch (e) { busy(false); showMsg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+  function done(title, r) {
+    saveOrder({ ref: r.ref, title, date: new Date().toLocaleString("th-TH"), items: r.items });
+    openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">ชำระเงินสำเร็จ ✦</h2>
+      <p class="muted">${esc(title)}<br>รหัสอ้างอิง <b style="color:var(--gold-text)">${esc(r.ref)}</b></p>
+      ${credHtml(r.items)}
+      <p class="hint">บันทึกไว้ใน "ตะกร้าของฉัน" แล้ว แนะนำให้ผูกบัญชีและเปลี่ยนรหัสโอนทันทีหลังเข้าเกม</p>
+      <button class="btn-gold center" id="okBtn"><span>เสร็จสิ้น</span></button>`);
+    $("#okBtn").onclick = closeModal;
+    loadStock();
   }
 
   async function handleStripeReturn() {
-    const sp = new URLSearchParams(location.search);
-    const sid = sp.get("session_id");
+    const sid = new URLSearchParams(location.search).get("session_id");
     if (!sid) return;
     history.replaceState(null, "", location.pathname);
-    openModal(`<h3>กำลังยืนยันการชำระเงิน…</h3><div class="spinner"></div>`);
-    try {
-      const r = await api("stripeConfirm", { sessionId: sid });
-      if (!r.ok) return openModal(`<h3>ยืนยันไม่สำเร็จ</h3><div class="msg err">${esc(r.error)}</div>`);
-      showResult(null, r);
-      load();
-    } catch (e) { openModal(`<h3>ยืนยันไม่สำเร็จ</h3><div class="msg err">เชื่อมต่อไม่สำเร็จ กรุณาติดต่อแอดมิน</div>`); }
+    openModal(`<h2 class="m-title">กำลังยืนยันการชำระเงิน…</h2><div class="spin"></div>`);
+    for (let i = 0; i < 8; i++) {
+      try {
+        const r = await api("stripeConfirm", { sessionId: sid });
+        if (r.ok) return done(r.title || "Fast Track", r);
+        if (!r.pending) return openModal(`<h2 class="m-title">ยืนยันไม่สำเร็จ</h2><div class="msg err">${esc(r.error)}</div><a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
+      } catch (e) {}
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    openModal(`<h2 class="m-title">ยังไม่ได้รับยอดชำระ</h2><div class="msg err">ถ้าจ่ายแล้ว กรุณาติดต่อร้านพร้อมอีเมลที่ใช้ชำระเงิน</div><a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
   }
 
-  function showResult(p, r) {
-    openModal(`
-      <h3>ชำระเงินสำเร็จ 🎉</h3>
-      <p class="muted">${p ? esc(p.name) + " · " : ""}รหัสอ้างอิง <b>${esc(r.ref)}</b></p>
-      ${r.items.map((it, i) => `
-        <div class="cred">
-          <div class="muted" style="font-size:13px">ไอดีที่ ${i + 1}</div>
-          <div class="kv"><span>User: ${esc(it.username)}</span><button class="copy" data-copy="${esc(it.username)}">คัดลอก</button></div>
-          <div class="kv"><span>Pass: ${esc(it.password)}</span><button class="copy" data-copy="${esc(it.password)}">คัดลอก</button></div>
-        </div>`).join("")}
-      <div class="msg info">กรุณาแคปหน้าจอหรือจดรหัสเก็บไว้ ถ้าปิดหน้านี้ไปแล้ว อัปโหลดสลิปเดิมอีกครั้งเพื่อดูรหัสซ้ำได้</div>
-      <button class="btn block" id="doneBtn">เสร็จสิ้น</button>`);
-    $("#doneBtn").onclick = closeModal;
-  }
-
+  // ---------------- Global events ----------------
   document.addEventListener("click", (e) => {
-    const f = e.target.closest("[data-f]");
-    if (f) { filter = f.dataset.f; renderFilters(); renderGrid(); }
     const b = e.target.closest("[data-buy]");
-    if (b) openCheckout(b.dataset.buy);
+    if (b && !b.disabled) openCheckout(b.dataset.buy);
     const c = e.target.closest("[data-copy]");
-    if (c) { navigator.clipboard.writeText(c.dataset.copy); c.textContent = "คัดลอกแล้ว"; }
+    if (c) { e.preventDefault(); navigator.clipboard.writeText(c.dataset.copy).then(() => (c.textContent = "คัดลอกแล้ว"), () => {}); }
   });
+  $("#cartBtn").onclick = openOrders;
+  $("#refreshBtn").onclick = (e) => { e.preventDefault(); loadStock(); };
+  const fab = $("#contactFab");
+  fab.href = contactUrl();
+  if (!CFG.CONTACT_URL) fab.removeAttribute("target");
 
-  // ---------- Init ----------
-  const name = CFG.SHOP_NAME || "LND Store";
-  document.title = name;
-  ["#shopName", "#heroTitle", "#footName"].forEach((s) => ($(s).textContent = name));
-  if (CFG.TAGLINE) $("#heroTagline").textContent = CFG.TAGLINE;
-  $("#year").textContent = new Date().getFullYear();
-  const links = [];
-  if (CFG.CONTACT?.line) links.push(`<a class="btn ghost" href="${esc(CFG.CONTACT.line)}" target="_blank" rel="noopener">LINE</a>`);
-  if (CFG.CONTACT?.facebook) links.push(`<a class="btn ghost" href="${esc(CFG.CONTACT.facebook)}" target="_blank" rel="noopener">Facebook</a>`);
-  $("#contactLinks").innerHTML = links.join("") || `<span class="muted">ยังไม่ได้ใส่ช่องทางติดต่อ (แก้ใน config.js)</span>`;
+  const tabs = [...document.querySelectorAll("#tabs a")];
+  const io = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (en.isIntersecting) tabs.forEach((t) => t.classList.toggle("on", t.getAttribute("href") === "#" + en.target.id));
+  }), { rootMargin: "-40% 0px -55% 0px" });
+  ["shop", "how", "faq", "guide"].forEach((id) => io.observe(document.getElementById(id)));
+
+  const sp = $("#sparkles");
+  sp.innerHTML = Array.from({ length: 14 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(20 + Math.random() * 80).toFixed(1)}%;animation-delay:${(Math.random() * 9).toFixed(1)}s"></i>`).join("");
+
+  const sec = Number(CFG.STOCK_REFRESH_SECONDS) || 30;
+  $("#refreshSec").textContent = sec;
   $("#demoBanner").hidden = !DEMO;
-  load();
+  renderCart();
+  loadStock();
+  setInterval(loadStock, sec * 1000);
   handleStripeReturn();
 })();

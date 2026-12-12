@@ -3,68 +3,123 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LND Store</title>
-  <meta name="description" content="ร้านขายไอดีเกม ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน">
+  <title>L&amp;D gacha shop</title>
+  <meta name="description" content="ร้านขายไอดี Disney Twisted-Wonderland เซิร์ฟเวอร์ EN และ JP รับไอดีทันทีหลังชำระเงิน">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap topbar-inner">
-      <a class="brand" href="./"><span class="brand-mark">L</span><span id="shopName">LND Store</span></a>
-      <nav class="nav">
-        <a href="#shop">สินค้า</a>
-        <a href="#how">วิธีสั่งซื้อ</a>
-        <a href="#contact">ติดต่อ</a>
-      </nav>
+  <div class="bg" aria-hidden="true"><div class="beam"></div><div class="chains"></div></div>
+  <div id="sparkles" class="sparkles" aria-hidden="true"></div>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="logo" href="./">
+        <span class="logo-name">L&amp;D <em>gacha shop</em></span>
+        <span class="logo-sub">DISNEY TWISTED-WONDERLAND</span>
+      </a>
+      <button class="cart" id="cartBtn" type="button">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 4h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg>
+        <span><b>ตะกร้าของฉัน</b><small id="cartSub">ยังไม่มีรายการ</small></span>
+      </button>
     </div>
+    <nav class="wrap tabs" id="tabs">
+      <a href="#shop" class="on">เลือกไอดี</a>
+      <a href="#how">วิธีสั่งซื้อ</a>
+      <a href="#faq">คำถามที่พบบ่อย</a>
+      <a href="#guide">วิธีเข้าเกมและผูกไอดี</a>
+    </nav>
   </header>
 
-  <div id="demoBanner" class="demo-banner" hidden>โหมดตัวอย่าง: ใช้ข้อมูลจำลอง ยังไม่ได้เชื่อมกับ Google Sheet</div>
+  <div id="demoBanner" class="demo" hidden>โหมดตัวอย่าง · ใช้ข้อมูลจำลอง ยังไม่ได้เชื่อมกับ Google Sheet</div>
 
   <main>
-    <section class="hero">
+    <section id="shop" class="hero">
       <div class="wrap">
-        <h1 id="heroTitle">LND Store</h1>
-        <p id="heroTagline" class="muted">ร้านขายไอดีเกม ส่งรหัสอัตโนมัติทันทีหลังชำระเงิน</p>
-        <div class="hero-badges">
-          <span>⚡ ได้รหัสทันที</span><span>🔒 ตรวจสลิปอัตโนมัติ</span><span>💳 รองรับพร้อมเพย์และบัตร</span>
+        <div class="star4" aria-hidden="true">✦</div>
+        <p class="eyebrow center">DISNEY TWISTED-WONDERLAND</p>
+        <h1>เลือกกระจกสู่โลกของคุณ</h1>
+        <p class="lead">เลือกเซิร์ฟเวอร์ EN หรือ JP เพื่อเริ่มเรื่องราวบทใหม่</p>
+        <div class="divider"><span></span>◆<span></span></div>
+
+        <div class="servers" id="servers"><p class="muted center">กำลังโหลดสต๊อก…</p></div>
+
+        <p class="refresh"><span>⟳ สต๊อกอัปเดตทุก <b id="refreshSec">30</b> วินาที</span> <a href="#" id="refreshBtn">รีเฟรชสต๊อก</a></p>
+        <p class="secure">🛡 ข้อมูลเข้าสู่ระบบจะแสดงให้ผู้ซื้อหลังตรวจสอบการชำระเงินสำเร็จเท่านั้น</p>
+      </div>
+    </section>
+
+    <section id="how" class="band">
+      <div class="wrap">
+        <p class="eyebrow">BEGIN YOUR STORY</p>
+        <h2>สั่งซื้อง่ายใน 3 ขั้นตอน</h2>
+        <p class="lead left">จากเลือกไอดี สู่เรื่องราวบทใหม่</p>
+        <div class="steps">
+          <div class="step"><i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 7h14l-1 13H6L5 7Z"/><path d="M9 10a3 3 0 0 0 6 0"/></svg></i>
+            <h3>เลือกเซิร์ฟเวอร์</h3><p>เลือกไอดี EN หรือ JP ดูราคาและสต๊อก แล้วเลือกช่องทางชำระเงิน</p></div>
+          <div class="step"><i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 15v4h16v-4"/></svg></i>
+            <h3>เลือกวิธีชำระเงิน</h3><p>Fast Track: สแกน PromptPay แล้วกลับมารับไอดี หรือแบบทั่วไป: ธนาคาร / TrueMoney โอนแล้วแนบสลิป</p></div>
+          <div class="step"><i>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-4 0 2 2"/></svg></i>
+            <h3>รับไอดีของคุณ</h3><p>เมื่อระบบยืนยันชำระเงินสำเร็จ รับข้อมูลไอดีได้ในหน้าคำสั่งซื้อ</p></div>
         </div>
       </div>
     </section>
 
-    <section id="shop" class="wrap section">
-      <div class="section-head">
-        <h2>สินค้าทั้งหมด</h2>
-        <div class="filters" id="filters"></div>
+    <section id="faq" class="band">
+      <div class="wrap">
+        <p class="eyebrow">BEFORE THE MIRROR</p>
+        <h2>ก่อนเริ่มบทใหม่</h2>
+        <p class="lead left">เรื่องที่ควรรู้ก่อนสั่งซื้อไอดี</p>
+        <div class="faq">
+          <details><summary>ไอดี EN และ JP ต่างกันอย่างไร?</summary>
+            <p>EN คือเซิร์ฟเวอร์ภาษาอังกฤษ (Global) ส่วน JP คือเซิร์ฟเวอร์ญี่ปุ่น ซึ่งมีเนื้อเรื่องและอีเวนต์นำหน้า ข้อมูลของสองเซิร์ฟเวอร์แยกกัน ใช้ข้ามกันไม่ได้</p></details>
+          <details><summary>ซื้อแล้วรับไอดีที่ไหน?</summary>
+            <p>เมื่อชำระเงินสำเร็จ Username และ Password จะแสดงบนหน้าเว็บทันที และเก็บไว้ใน "ตะกร้าของฉัน" บนเบราว์เซอร์นี้ให้เปิดดูซ้ำได้</p></details>
+          <details><summary>สลิปไม่ผ่าน ต้องทำอย่างไร?</summary>
+            <p>ตรวจว่ายอดโอนตรงกับราคา และรูปสลิปเห็น QR ชัดเจน ถ้าเพิ่งโอนจากธนาคารกรุงเทพให้รอประมาณ 5 นาทีแล้วลองใหม่ ถ้ายังไม่ผ่านกด "ติดต่อร้าน" พร้อมแนบสลิป</p></details>
+          <details><summary>ต้องจองไอดีก่อนโอนไหม?</summary>
+            <p>ไม่ต้องจอง ดูสต๊อกบนหน้าเว็บแล้วชำระเงินได้เลย ระบบจะเลือกไอดีให้อัตโนมัติหลังยืนยันการชำระเงิน</p></details>
+        </div>
       </div>
-      <div id="grid" class="grid"><p class="muted">กำลังโหลดสินค้า…</p></div>
     </section>
 
-    <section id="how" class="wrap section">
-      <h2>วิธีสั่งซื้อ</h2>
-      <ol class="steps">
-        <li><b>เลือกสินค้า</b><span>กดซื้อและเลือกจำนวนที่ต้องการ</span></li>
-        <li><b>ชำระเงิน</b><span>สแกน QR พร้อมเพย์แล้วอัปโหลดสลิป หรือจ่ายด้วยบัตรผ่าน Stripe</span></li>
-        <li><b>รับรหัส</b><span>ระบบตรวจสอบและแสดง Username / Password ทันที</span></li>
-      </ol>
-    </section>
-
-    <section id="contact" class="wrap section">
-      <h2>ติดต่อร้าน</h2>
-      <p class="muted">มีปัญหาเรื่องไอดีหรือการชำระเงิน ทักแอดมินได้เลย พร้อมแนบรหัสอ้างอิงการชำระเงิน</p>
-      <div id="contactLinks" class="contact-links"></div>
+    <section id="guide" class="band">
+      <div class="wrap">
+        <p class="eyebrow">THROUGH THE MIRROR</p>
+        <h2>วิธีเข้าเกมและผูกไอดี</h2>
+        <ol class="guide">
+          <li>ติดตั้งเกม Disney Twisted-Wonderland ให้ตรงเซิร์ฟเวอร์ที่ซื้อ (EN หรือ JP)</li>
+          <li>ที่หน้าแรกของเกม เลือกเมนูโอนข้อมูล (Data Transfer) แล้วกรอก Username และ Password ที่ได้รับ</li>
+          <li>เข้าเกมได้แล้ว ให้ผูกบัญชีของคุณเองและตั้งรหัสโอนใหม่ทันที เพื่อความปลอดภัยของไอดี</li>
+          <li>ติดขั้นตอนไหน กด "ติดต่อร้าน" ได้เลย</li>
+        </ol>
+      </div>
     </section>
   </main>
 
-  <footer class="footer"><div class="wrap muted">© <span id="year"></span> <span id="footName">LND Store</span></div></footer>
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <div>
+        <div class="logo-name">L&amp;D <em>gacha shop</em></div>
+        <p class="muted">ร้านอิสระสำหรับผู้เล่น Disney Twisted-Wonderland</p>
+      </div>
+      <p class="foot-prices" id="footPrices"></p>
+    </div>
+  </footer>
 
-  <!-- หน้าต่างสั่งซื้อ -->
+  <a class="contact-fab" id="contactFab" href="#" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3Z"/></svg>
+    ติดต่อร้าน
+  </a>
+
   <div id="modal" class="modal" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true">
-      <button class="modal-close" id="modalClose" aria-label="ปิด">×</button>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <button class="x" id="modalClose" aria-label="ปิด">×</button>
       <div id="modalBody"></div>
     </div>
   </div>

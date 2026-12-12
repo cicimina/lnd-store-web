@@ -8,18 +8,20 @@
  * ความลับทั้งหมดเก็บใน Project Settings > Script properties (ไม่อยู่ในโค้ด ไม่อยู่ใน GitHub):
  *   EASYSLIP_KEY       คีย์ EasySlip
  *   STRIPE_SECRET_KEY  คีย์ลับ Stripe (sk_live_... หรือ sk_test_...)
- *   PROMPTPAY_ID       เบอร์หรือเลขบัตรพร้อมเพย์สำหรับสร้าง QR
+ *   PROMPTPAY_ID       เบอร์หรือเลขบัตรพร้อมเพย์สำหรับสร้าง QR (แบบทั่วไป · ธนาคาร)
+ *   TRUEMONEY_NUMBER   เบอร์ TrueMoney Wallet ของร้าน (แบบทั่วไป · TrueMoney)
  *   RECEIVER_NAME      (ไม่บังคับ) คำในชื่อบัญชีผู้รับ ใช้กันสลิปที่โอนเข้าบัญชีอื่น
  *   SITE_URL           (ไม่บังคับ) ลิงก์เว็บจริง เช่น https://lnd.store/ ใช้เป็นหน้ากลับจาก Stripe
  *
  * Username/Password จะถูกส่งออกไปเฉพาะหลังชำระเงินที่ตรวจแล้วเท่านั้น
  */
 
-// ราคาและรายละเอียดสินค้า: key = "ประเภท|ชื่อสินค้า" ให้ตรงกับแท็บ Stock
+// ราคา: price = แบบทั่วไป (แนบสลิป), fastPrice = Fast Track (Stripe PromptPay)
+// key = "ประเภท|ชื่อสินค้า" ให้ตรงกับแท็บ Stock
 // สินค้าที่มีใน Stock แต่ไม่มีในนี้จะไม่แสดงบนเว็บ (กันขายโดยไม่มีราคา)
 const PRODUCTS = {
-  "EN|ดองล้วน1200โรล": { price: 100, image: "", desc: "ไอดีเซิร์ฟ EN ดองล้วน 1200 โรล" },
-  "JP|ดองล้วน1700โรล": { price: 150, image: "", desc: "ไอดีเซิร์ฟ JP ดองล้วน 1700 โรล" },
+  "EN|ดองล้วน1200โรล": { price: 100, fastPrice: 105, feat: "1,200 โรล เซิร์ฟเวอร์ EN" },
+  "JP|ดองล้วน1700โรล": { price: 150, fastPrice: 155, feat: "1,700 โรล เซิร์ฟเวอร์ JP" },
 };
 
 const STOCK_SHEET = "Stock";
@@ -45,6 +47,7 @@ function doPost(e) {
       case "verifySlip": return json(verifySlip(body));
       case "stripeCheckout": return json(stripeCheckout(body));
       case "stripeConfirm": return json(stripeConfirm(body));
+      case "checkPromo": return json(checkPromo(body));
       default: return json({ ok: false, error: "unknown action" });
     }
   } catch (err) {
@@ -61,13 +64,14 @@ function getStock() {
   const products = Object.keys(PRODUCTS).map((key) => {
     const [type, name] = key.split("|");
     const p = PRODUCTS[key];
-    return { id: key, type, name, price: p.price, image: p.image || "", desc: p.desc || "", stock: counts[key] || 0 };
+    return { id: key, type, name, price: p.price, fastPrice: p.fastPrice, feat: p.feat || "", stock: counts[key] || 0 };
   });
   const props = PropertiesService.getScriptProperties();
   return {
     ok: true,
     products,
     promptpay: props.getProperty("PROMPTPAY_ID") || "",
+    truemoney: props.getProperty("TRUEMONEY_NUMBER") || "",
     stripe: !!props.getProperty("STRIPE_SECRET_KEY"),
   };
 }
@@ -136,85 +140,120 @@ function fulfil(ref, productId, qty) {
   }
 }
 
-function priceOf(productId, qty) {
+function productOf(productId) {
   const p = PRODUCTS[productId];
   if (!p) throw new Error("ไม่พบสินค้า");
-  qty = Math.floor(Number(qty));
-  if (!(qty >= 1 && qty <= 20)) throw new Error("จำนวนไม่ถูกต้อง");
-  return { qty, total: p.price * qty };
+  return p;
 }
 
-// ---------------- EasySlip ----------------
+// ---------------- แบบทั่วไป: EasySlip (ธนาคาร / TrueMoney) ----------------
 function verifySlip(body) {
-  const { qty, total } = priceOf(body.productId, body.qty);
+  const p = productOf(body.productId);
   const key = PropertiesService.getScriptProperties().getProperty("EASYSLIP_KEY");
   if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า EasySlip" };
+  const isTW = body.method === "truemoney";
+  const image = String(body.image || "");
 
-  const res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify", {
-    method: "post",
-    contentType: "application/json",
-    headers: { Authorization: "Bearer " + key },
-    payload: JSON.stringify({ data: String(body.image || "") }),
-    muteHttpExceptions: true,
-  });
+  let res;
+  if (isTW) {
+    const b64 = image.replace(/^data:[^,]+,/, "");
+    const blob = Utilities.newBlob(Utilities.base64Decode(b64), "image/jpeg", "slip.jpg");
+    res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify/truewallet", {
+      method: "post", headers: { Authorization: "Bearer " + key }, payload: { file: blob }, muteHttpExceptions: true,
+    });
+  } else {
+    res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify", {
+      method: "post", contentType: "application/json", headers: { Authorization: "Bearer " + key },
+      payload: JSON.stringify({ data: image }), muteHttpExceptions: true,
+    });
+  }
   const r = JSON.parse(res.getContentText() || "{}");
   if (r.status !== 200 || !r.data) {
-    const m = { invalid_base64: "ไฟล์รูปไม่ถูกต้อง", image_size_too_large: "รูปใหญ่เกินไป", slip_pending: "ธนาคารยังไม่ยืนยันสลิป ลองใหม่ในอีก 5 นาที", slip_not_found: "ไม่พบข้อมูลสลิปนี้", qrcode_not_found: "ไม่พบ QR บนสลิป" };
+    const m = { invalid_base64: "ไฟล์รูปไม่ถูกต้อง", invalid_image: "ไฟล์รูปไม่ถูกต้อง", image_size_too_large: "รูปใหญ่เกินไป", slip_pending: "ธนาคารยังไม่ยืนยันสลิป ลองใหม่ในอีก 5 นาที", slip_not_found: "ไม่พบข้อมูลสลิปนี้", qrcode_not_found: "ไม่พบ QR บนสลิป", quota_exceeded: "ระบบตรวจสลิปเต็มโควตา กรุณาติดต่อร้าน" };
     return { ok: false, error: m[r.message] || "ตรวจสลิปไม่ผ่าน" };
   }
   const d = r.data;
-  const ref = String(d.transRef);
+  const ref = isTW ? "TW:" + d.transactionId : String(d.transRef);
 
   // สลิปที่เคยใช้แล้ว: คืนไอดีเดิมให้ (กรณีลูกค้าปิดหน้าไป) แทนที่จะขายใหม่
   const already = findHistory(ref);
   if (already.length) return { ok: true, ref, items: itemsFromUsernames(already), repeat: true };
 
-  const amount = Number(d.amount && d.amount.amount);
-  if (amount < total) return { ok: false, error: `ยอดในสลิป ฿${amount} ไม่ถึงยอดที่ต้องชำระ ฿${total}` };
+  const amount = Number(isTW ? d.amount : d.amount && d.amount.amount);
+  if (!(amount >= p.price)) return { ok: false, error: `ยอดในสลิป ฿${amount} ไม่ถึงราคา ฿${p.price}` };
 
   const ageH = (Date.now() - new Date(d.date).getTime()) / 36e5;
   if (ageH > SLIP_MAX_AGE_HOURS) return { ok: false, error: "สลิปนี้เก่าเกินไป" };
 
   const want = PropertiesService.getScriptProperties().getProperty("RECEIVER_NAME");
   if (want) {
-    const acc = (d.receiver && d.receiver.account) || {};
-    const names = [acc.name && acc.name.th, acc.name && acc.name.en].filter(Boolean).join(" ");
+    const rc = d.receiver || {};
+    const names = isTW ? String(rc.name || "") : [rc.account && rc.account.name && rc.account.name.th, rc.account && rc.account.name && rc.account.name.en].filter(Boolean).join(" ");
     if (names.indexOf(want) === -1) return { ok: false, error: "บัญชีผู้รับในสลิปไม่ใช่บัญชีของร้าน" };
   }
 
-  return fulfil(ref, body.productId, qty);
+  return fulfil(ref, body.productId, 1);
 }
 
-// ---------------- Stripe ----------------
+// ---------------- Fast Track: Stripe PromptPay ----------------
 function stripe(method, path, payload) {
   const key = PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY");
   if (!key) throw new Error("ยังไม่ได้ตั้งค่า Stripe");
-  const res = UrlFetchApp.fetch("https://api.stripe.com/v1/" + path, {
-    method, payload, muteHttpExceptions: true,
-    headers: { Authorization: "Bearer " + key },
-  });
-  return JSON.parse(res.getContentText());
+  const opt = { method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + key } };
+  if (payload) opt.payload = payload;
+  return JSON.parse(UrlFetchApp.fetch("https://api.stripe.com/v1/" + path, opt).getContentText());
+}
+
+function findPromo(code) {
+  code = String(code || "").trim();
+  if (!code) return null;
+  const r = stripe("get", "promotion_codes?active=true&limit=1&code=" + encodeURIComponent(code));
+  const pc = r.data && r.data[0];
+  if (!pc || !pc.coupon || !pc.coupon.valid) return null;
+  return pc;
+}
+function discountFor(pc, priceBaht) {
+  const c = pc.coupon;
+  if (c.amount_off) return { off: Math.min(priceBaht, c.amount_off / 100), label: `ลด ฿${c.amount_off / 100}` };
+  if (c.percent_off) return { off: Math.round(priceBaht * c.percent_off) / 100, label: `ลด ${c.percent_off}%` };
+  return { off: 0, label: "" };
+}
+
+function checkPromo(body) {
+  const p = productOf(body.productId);
+  const pc = findPromo(body.code);
+  if (!pc) return { ok: false, error: "ไม่พบโค้ดนี้ หรือโค้ดหมดอายุแล้ว" };
+  const d = discountFor(pc, p.fastPrice);
+  return { ok: true, label: d.label, amountOff: d.off };
 }
 
 function stripeCheckout(body) {
-  const { qty, total } = priceOf(body.productId, body.qty);
+  const p = productOf(body.productId);
   const available = readStock().filter((r) => r.key === body.productId && r.status === READY).length;
-  if (available < qty) return { ok: false, error: "สินค้าไม่พอ" };
+  if (!available) return { ok: false, error: "สินค้าหมด" };
+  const email = String(body.email || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "อีเมลไม่ถูกต้อง" };
 
   const site = PropertiesService.getScriptProperties().getProperty("SITE_URL") || body.returnUrl;
   const [type, name] = body.productId.split("|");
-  const s = stripe("post", "checkout/sessions", {
+  const payload = {
     mode: "payment",
+    "payment_method_types[0]": "promptpay",
+    customer_email: email,
     success_url: site + "?session_id={CHECKOUT_SESSION_ID}",
     cancel_url: site,
-    "line_items[0][quantity]": String(qty),
+    "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "thb",
-    "line_items[0][price_data][unit_amount]": String(PRODUCTS[body.productId].price * 100),
-    "line_items[0][price_data][product_data][name]": `${type} ${name}`,
+    "line_items[0][price_data][unit_amount]": String(p.fastPrice * 100),
+    "line_items[0][price_data][product_data][name]": `ไอดีเซิร์ฟเวอร์ ${type} · ${name}`,
     "metadata[productId]": body.productId,
-    "metadata[qty]": String(qty),
-    "metadata[total]": String(total),
-  });
+  };
+  if (body.promo) {
+    const pc = findPromo(body.promo);
+    if (!pc) return { ok: false, error: "โค้ดโปรโมชั่นใช้ไม่ได้" };
+    payload["discounts[0][promotion_code]"] = pc.id;
+  }
+  const s = stripe("post", "checkout/sessions", payload);
   if (!s.url) return { ok: false, error: (s.error && s.error.message) || "สร้างรายการชำระเงินไม่สำเร็จ" };
   return { ok: true, url: s.url };
 }
@@ -223,18 +262,21 @@ function stripeConfirm(body) {
   const sid = String(body.sessionId || "");
   if (!/^cs_[A-Za-z0-9_]+$/.test(sid)) return { ok: false, error: "รหัสการชำระเงินไม่ถูกต้อง" };
   const s = stripe("get", "checkout/sessions/" + sid);
-  if (s.payment_status !== "paid") return { ok: false, error: "ยังไม่ได้รับการชำระเงิน" };
+  if (s.payment_status !== "paid") return { ok: false, pending: true, error: "ยังไม่ได้รับการชำระเงิน" };
+
+  const productId = s.metadata && s.metadata.productId;
+  const p = productOf(productId);
+  const gross = (s.amount_total || 0) + ((s.total_details && s.total_details.amount_discount) || 0);
+  if (gross < p.fastPrice * 100) return { ok: false, error: "ยอดชำระไม่ตรง กรุณาติดต่อร้าน" };
 
   const ref = "STRIPE:" + s.payment_intent;
-  const productId = s.metadata.productId;
-  const qty = Number(s.metadata.qty);
-  if (s.amount_total < priceOf(productId, qty).total * 100) return { ok: false, error: "ยอดชำระไม่ตรง กรุณาติดต่อแอดมิน" };
-
-  const r = fulfil(ref, productId, qty);
+  const [type, name] = productId.split("|");
+  const r = fulfil(ref, productId, 1);
   if (!r.ok && r.outOfStock) {
     stripe("post", "refunds", { payment_intent: s.payment_intent });
-    return { ok: false, error: "ขออภัย สินค้าหมดระหว่างชำระเงิน ระบบคืนเงินเข้าบัตรให้อัตโนมัติแล้ว" };
+    return { ok: false, error: "ขออภัย สินค้าหมดระหว่างชำระเงิน ระบบคืนเงินให้อัตโนมัติแล้ว" };
   }
+  r.title = `ไอดีเซิร์ฟเวอร์ ${type} · ${name}`;
   return r;
 }
 
