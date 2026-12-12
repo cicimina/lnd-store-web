@@ -35,8 +35,20 @@ h1, h2, h3 { margin: 0; line-height: 1.3; color: #f4ecd9; }
 @keyframes breathe { 50% { opacity: .55; } }
 .chains { display: none; }
 .sparkles { position: fixed; inset: 0; pointer-events: none; z-index: -1; }
-.sparkles i { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #b8f07a; box-shadow: 0 0 12px 4px rgba(150, 230, 90, .5); opacity: .0; animation: float 9s ease-in-out infinite; }
-@keyframes float { 0%,100% { opacity: 0; transform: translateY(0); } 40%,60% { opacity: .7; } 50% { transform: translateY(-30px); } }
+/* หิ่งห้อย: ตัวนอกล่องลอยช้าๆ ตัวในเรืองแสงฟุ้งและกะพริบจาง-สว่างสลับ */
+.sparkles .ff { position: absolute; width: var(--s); height: var(--s); animation: drift var(--d) ease-in-out infinite alternate; will-change: transform; }
+.sparkles .ff::before { content: ""; position: absolute; inset: -250%; border-radius: 50%;
+  background: radial-gradient(circle, rgba(190, 255, 130, .55) 0%, rgba(140, 230, 90, .22) 30%, rgba(110, 200, 70, .06) 55%, transparent 70%);
+  filter: blur(3px); }
+.sparkles .ff::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #eaffc8; box-shadow: 0 0 6px 2px rgba(200, 255, 140, .9), 0 0 18px 6px rgba(150, 235, 90, .45); }
+.sparkles .ff { opacity: 0; animation: drift var(--d) ease-in-out infinite alternate, glow var(--g) ease-in-out infinite; animation-delay: var(--dl), var(--gl); }
+@keyframes glow { 0%, 100% { opacity: 0; } 15% { opacity: .15; } 45%, 55% { opacity: .95; } 85% { opacity: .2; } }
+@keyframes drift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(var(--x1), var(--y1)); }
+  50% { transform: translate(var(--x2), var(--y2)); }
+  75% { transform: translate(var(--x3), var(--y3)); }
+  100% { transform: translate(var(--x4), var(--y4)); } }
 
 /* ---------- header ---------- */
 .top { position: sticky; top: 0; z-index: 30; background: rgba(10, 10, 20, .45); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
@@ -192,6 +204,34 @@ h1, h2, h3 { margin: 0; line-height: 1.3; color: #f4ecd9; }
   .contact-fab { padding: 12px 20px; font-size: 17px; }
   .refresh a { display: inline-block; margin: 4px 0 0 10px; }
 }
-@media (prefers-reduced-motion: reduce) { .sparkles i { animation: none; opacity: .4; } html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .sparkles .ff { animation: none; opacity: .5; } html { scroll-behavior: auto; } }
 .cart b, .cart small, .logo-sub { white-space: nowrap; }
 @media (max-width: 420px) { .logo-sub { font-size: 9px; letter-spacing: 1px; } .logo-name { font-size: 23px; } .cart { gap: 8px; padding: 8px 10px; } .cart svg { width: 22px; } }
+
+/* ---------- จัดสมดุล ---------- */
+.band .wrap { text-align: center; }
+.band .lead.left { text-align: center; }
+.band .eyebrow { margin-top: 0; }
+.steps .step { text-align: left; display: flex; flex-direction: column; }
+.faq, .guide { max-width: 760px; margin-left: auto; margin-right: auto; text-align: left; }
+.guide { padding-left: 26px; }
+.servers { max-width: 900px; margin-inline: auto; align-items: stretch; }
+.server { height: 100%; }
+.card { display: flex; flex-direction: column; flex: 1; }
+.card .btn-gold { margin-top: auto; }
+.card .feat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.price-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.hero { padding-bottom: 20px; }
+.refresh, .secure { max-width: 900px; margin-left: auto; margin-right: auto; }
+.foot-row { align-items: center; }
+@media (max-width: 600px) {
+  .card .feat { font-size: 13px; }
+  .card h3 { font-size: 22px; }
+  .price-big { font-size: 40px; }
+  .price-big small { display: block; font-size: 13px; }
+  .foot-row { flex-direction: column; text-align: center; }
+  .foot-prices { text-align: center; }
+  .band { padding: 44px 0 24px; }
+  .steps { gap: 14px; }
+  .step { padding: 22px 20px; }
+}

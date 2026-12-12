@@ -328,7 +328,12 @@
   ["shop", "how", "faq", "guide"].forEach((id) => io.observe(document.getElementById(id)));
 
   const sp = $("#sparkles");
-  sp.innerHTML = Array.from({ length: 14 }, () => `<i style="left:${(Math.random() * 100).toFixed(1)}%;top:${(20 + Math.random() * 80).toFixed(1)}%;animation-delay:${(Math.random() * 9).toFixed(1)}s"></i>`).join("");
+  const rnd = (a, b) => (a + Math.random() * (b - a)).toFixed(1);
+  const n = innerWidth < 600 ? 14 : 24;
+  sp.innerHTML = Array.from({ length: n }, () => {
+    const v = [1, 2, 3, 4].map((k) => `--x${k}:${rnd(-90, 90)}px;--y${k}:${rnd(-120, 60)}px`).join(";");
+    return `<span class="ff" style="left:${rnd(0, 100)}%;top:${rnd(15, 100)}%;--s:${rnd(3, 6)}px;--d:${rnd(18, 34)}s;--g:${rnd(5, 9)}s;--dl:-${rnd(0, 30)}s;--gl:-${rnd(0, 9)}s;${v}"></span>`;
+  }).join("");
 
   const sec = Number(CFG.STOCK_REFRESH_SECONDS) || 30;
   $("#refreshSec").textContent = sec;
