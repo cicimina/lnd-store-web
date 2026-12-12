@@ -262,3 +262,10 @@ h1, h2, h3 { margin: 0; line-height: 1.3; color: #f4ecd9; }
 /* ส่วนหัวและแท็บเลื่อนหายไปตามหน้าเว็บ ไม่ค้างบังจอ */
 .top { position: relative; }
 html { scroll-padding-top: 12px; }
+
+/* ปุ่มติดต่อร้านขนาดเล็ก + ไอคอนตะกร้าลอย */
+.contact-fab { right: 16px; bottom: 16px; gap: 7px; padding: 8px 14px; font-size: 14px; border-width: 1px; }
+.cart-fab { position: fixed; right: 16px; bottom: 64px; z-index: 40; width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--gold); background: radial-gradient(circle at 35% 30%, #3a3046, #1e1828); color: var(--gold-text); display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 22px rgba(0,0,0,.5), 0 0 16px rgba(216,184,120,.18); opacity: 0; transform: translateY(12px) scale(.85); pointer-events: none; transition: opacity .25s, transform .25s; }
+.cart-fab.show { opacity: 1; transform: none; pointer-events: auto; }
+.cart-badge { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--en); color: #14200c; font: 700 12px/20px "Noto Sans Thai", sans-serif; text-align: center; }
+@media (max-width: 600px) { .contact-fab { padding: 7px 12px; font-size: 13px; } }

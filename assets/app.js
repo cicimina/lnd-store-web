@@ -151,6 +151,7 @@
     const n = orders().length;
     $("#cartSub").textContent = n ? `คำสั่งซื้อ ${n} รายการ` : "ยังไม่มีรายการ";
     $("#cartBtn").classList.toggle("has", !!n);
+    const bd = $("#cartBadge"); bd.hidden = !n; bd.textContent = n;
   }
   function credHtml(items) {
     return items.map((it, i) => `<div class="cred">
@@ -311,6 +312,11 @@
     if (c) { e.preventDefault(); navigator.clipboard.writeText(c.dataset.copy).then(() => (c.textContent = "คัดลอกแล้ว"), () => {}); }
   });
   $("#cartBtn").onclick = openOrders;
+  $("#cartFab").onclick = openOrders;
+  // แสดงไอคอนตะกร้าลอยเมื่อเลื่อนพ้นส่วนหัว
+  const fabCheck = () => $("#cartFab").classList.toggle("show", scrollY > $(".top").offsetHeight * 0.6);
+  addEventListener("scroll", fabCheck, { passive: true });
+  fabCheck();
   $("#refreshBtn").onclick = (e) => { e.preventDefault(); loadStock(); };
   const fab = $("#contactFab");
   fab.href = contactUrl();
