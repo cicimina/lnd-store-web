@@ -303,3 +303,33 @@ html { scroll-padding-top: 12px; }
 .lightbox .x { z-index: 2; color: #fff; }
 .lb-hint { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0 12px; }
 .nw { white-space: nowrap; }
+
+/* ---------- หน้าคำสั่งซื้อ (แบบทั่วไป) ---------- */
+.po-status { display: flex; gap: 14px; padding: 18px; border: 1px solid var(--gold-2); border-radius: 12px; background: rgba(60, 48, 30, .55); color: var(--gold-text); margin-bottom: 18px; }
+.po-status svg { flex: none; margin-top: 2px; }
+.po-status b { font-size: 19px; color: #f4ecd9; }
+.po-status p { margin: 6px 0 0; color: #e7dcc4; font-size: 15px; }
+.po-status .po-sub { color: var(--gold-text); font-size: 14px; }
+.po-line { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.po-line .m-price { margin: 0; }
+.po-id { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; margin: 2px 0 14px; }
+.icon-copy { background: none; border: 0; color: #cfc6b4; cursor: pointer; padding: 4px; display: inline-grid; place-items: center; }
+.icon-copy:hover { color: var(--gold-text); }
+.po-bank { border: 1px solid var(--line-soft); border-radius: 12px; padding: 16px 18px; background: rgba(12, 11, 20, .5); margin-bottom: 18px; }
+.po-acc { display: flex; justify-content: space-between; align-items: center; font-size: clamp(28px, 8vw, 36px); color: #f4ecd9; letter-spacing: .5px; }
+.po-amt { display: flex; justify-content: space-between; border-top: 1px solid var(--line-soft); margin-top: 12px; padding-top: 12px; }
+.po-amt b { color: var(--gold-text); }
+.po-qr { border: 1px solid var(--gold-2); border-radius: 18px; padding: 18px; text-align: center; margin-bottom: 18px; background: rgba(12, 11, 20, .4); }
+.po-qr-title { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 18px; color: #f4ecd9; margin-bottom: 14px; }
+.po-qr-title svg { width: 24px; height: 24px; }
+.po-qr img { display: block; margin: 0 auto; border-radius: 12px; }
+.po-qr img.qr-card { width: min(100%, 340px); height: auto; }
+.po-qr img.qr-gen { width: 230px; height: 230px; background: #fff; padding: 12px; image-rendering: pixelated; }
+.po-save { display: inline-block; color: var(--gold-text); margin: 14px 0 6px; font-size: 17px; text-decoration: none; }
+.po-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px; border: 1.5px dashed rgba(178, 147, 255, .45); border-radius: 12px; background: rgba(40, 30, 55, .45); cursor: pointer; margin-bottom: 16px; text-align: center; }
+.po-drop input { display: none; }
+.po-drop svg { width: 32px; height: 32px; color: var(--jp); }
+.po-drop b { font-weight: 600; color: #f4ecd9; word-break: break-all; }
+.po-drop small { color: var(--muted); }
+#sendSlip svg { flex: none; }
+.po-cancel { display: block; width: 100%; padding: 14px; margin-top: 18px; border: 1px solid rgba(255, 142, 150, .35); background: transparent; color: #ffc2c8; border-radius: 8px; font: 500 16px "Noto Sans Thai", sans-serif; cursor: pointer; }

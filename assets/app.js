@@ -144,12 +144,20 @@
     }
   }
 
+  // ---------------- คำสั่งซื้อที่รอโอน ----------------
+  const pending = () => store.get("lnd_pending", null);
+  function setPending(po) { store.set("lnd_pending", po); renderCart(); }
+  const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(16) + Math.random().toString(16).slice(2)).replace(/-/g, "");
+  const ICON_CLOCK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+  const ICON_COPY = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`;
+  const ICON_SHIELD = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>`;
+
   // ---------------- Orders ("ตะกร้าของฉัน") ----------------
   const orders = () => store.get("lnd_orders", []);
   function saveOrder(o) { const list = orders().filter((x) => x.ref !== o.ref); list.unshift(o); store.set("lnd_orders", list.slice(0, 30)); renderCart(); }
   function renderCart() {
-    const n = orders().length;
-    $("#cartSub").textContent = n ? `คำสั่งซื้อ ${n} รายการ` : "ยังไม่มีรายการ";
+    const n = orders().length + (pending() ? 1 : 0);
+    $("#cartSub").textContent = pending() ? "มีรายการรอโอน" : n ? `คำสั่งซื้อ ${n} รายการ` : "ยังไม่มีรายการ";
     $("#cartBtn").classList.toggle("has", !!n);
     const bd = $("#cartBadge"); bd.hidden = !n; bd.textContent = n;
   }
@@ -160,6 +168,9 @@
       <div class="kv"><span>Pass: ${esc(it.password)}</span><button class="copy" data-copy="${esc(it.password)}">คัดลอก</button></div></div>`).join("");
   }
   function openOrders() {
+    const po = pending();
+    const pp = po && STORE.products.find((x) => x.id === po.productId);
+    if (po && pp) return openCheckout(po.productId, true);
     const list = orders();
     openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">ตะกร้าของฉัน</h2>
       ${list.length ? list.map((o) => `<div class="order"><b>${esc(o.title)}</b> <span class="muted">· ${esc(o.date)} · อ้างอิง ${esc(o.ref)}</span>${credHtml(o.items)}</div>`).join("")
@@ -179,10 +190,11 @@
   const ICON_UP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 15V4m0 0-4 4m4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>`;
   const contactUrl = () => CFG.CONTACT_URL || "#";
 
-  function openCheckout(id) {
+  function openCheckout(id, resume) {
     const p = STORE.products.find((x) => x.id === id);
-    if (!p || !p.stock) return;
-    const st = { method: STORE.stripe ? "fast" : "general", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: "choose" };
+    if (!p || (!p.stock && !resume)) return;
+    const st = { method: STORE.stripe ? "fast" : "general", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: resume ? "pay" : "choose" };
+    if (resume) st.method = "general";
     const price = () => st.method === "fast" ? Math.max(0, p.fastPrice - (st.promo ? st.promo.amountOff : 0)) : p.price;
     const head = () => `<div class="m-kicker">L&amp;D GACHA SHOP</div>
       <h2 class="m-title">ไอดีเซิร์ฟเวอร์ ${esc(p.type)}</h2><hr class="m-line">
@@ -211,19 +223,39 @@
     };
 
     const drawPay = () => {
-      openModal(`${head()}
-        <div class="qr"><img alt="QR พร้อมเพย์" src="${qrImg(promptpayPayload(STORE.promptpay, price()))}"></div>
-        <p class="pay-info">สแกนจ่าย <b>฿${fmt(price())}</b><br><span class="muted">พร้อมเพย์ ${esc(STORE.promptpay)} · สแกนได้ทั้งแอปธนาคารและ TrueMoney</span></p>
-        <label class="drop"><input type="file" id="slip" accept="image/*"><span>${st.file ? "📎 " + esc(st.file.name) : "แตะเพื่อแนบรูปสลิป"}</span></label>
+      const po = pending();
+      const bank = CFG.BANK || {};
+      const qrSrc = (CFG.QR_IMAGES || {})[price()];
+      const qr = qrSrc || (STORE.promptpay ? qrImg(promptpayPayload(STORE.promptpay, price())) : "");
+      openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">คำสั่งซื้อของคุณ</h2>
+        <div class="po-status">${ICON_CLOCK}<div><b>รอโอน / แนบสลิป</b>
+          <p>กรุณารอสักครู่ อย่าปิดหรือรีเฟรชหน้านี้ หลังโอนแล้วให้แนบสลิปและรอรับไอดี</p>
+          <p class="po-sub">สลับไปแอปธนาคารได้ แล้วกลับมาเบราว์เซอร์เดิม · ไม่ต้องโอนซ้ำ</p></div></div>
+        <div class="po-line"><span>${esc(p.type)} • ${esc(p.name)}</span><span class="m-price">฿${fmt(price())}</span></div>
+        <div class="po-id">เลขคำสั่งซื้อ ${esc(po.id.slice(0, 8))}… <button class="icon-copy" data-copy="${esc(po.id)}" aria-label="คัดลอกเลขคำสั่งซื้อ">${ICON_COPY}</button></div>
+        ${bank.number ? `<div class="po-bank">
+          <div class="muted">${esc(bank.name)}</div>
+          <div class="po-acc"><span>${esc(bank.number)}</span><button class="icon-copy" data-copy="${esc(bank.number)}" aria-label="คัดลอกเลขบัญชี">${ICON_COPY}</button></div>
+          <div class="muted">${esc(bank.holder)}</div>
+          <div class="po-amt"><span>ยอดโอน</span><b>฿${Number(price()).toFixed(2)}</b></div></div>` : ""}
+        ${qr ? `<div class="po-qr"><div class="po-qr-title">${ICON_QR} QR ชำระเงิน ${esc(bank.name || "พร้อมเพย์")}</div>
+          <img src="${qr}" alt="QR พร้อมเพย์ ยอด ${price()} บาท" class="${qrSrc ? "qr-card" : "qr-gen"}">
+          <a class="po-save" href="${qr}" target="_blank" rel="noopener">เปิดรูป QR เพื่อบันทึก</a>
+          <p class="muted center">QR นี้สำหรับยอด ฿${Number(price()).toFixed(2)} • ตรวจชื่อผู้รับก่อนโอน<br>สแกนได้ทั้งแอปธนาคารและ TrueMoney</p></div>` : ""}
+        <label class="po-drop"><input type="file" id="slip" accept="image/jpeg,image/png,image/webp,image/gif">${ICON_UP}
+          <b>${st.file ? esc(st.file.name) : "เลือกภาพสลิปโอนเงิน"}</b><small>JPG, PNG, WebP, GIF • ไม่เกิน 4 MB</small></label>
         <div id="payMsg"></div>
-        <button class="btn-gold center" id="sendSlip" ${st.file ? "" : "disabled"}><span>ตรวจสลิปและรับไอดี</span><span>→</span></button>
-        <a class="m-contact" href="#" id="back">← เปลี่ยนช่องทางชำระเงิน</a>`);
+        <button class="btn-gold center" id="sendSlip" ${st.file ? "" : "disabled"}><span>ตรวจสลิปและรับไอดี</span>${ICON_SHIELD}</button>
+        <p class="hint" style="margin-top:12px">ระบบจะตรวจยอด บัญชีผู้รับ เวลาโอน และสลิปซ้ำ</p>
+        <button class="po-cancel" id="cancelPo">✕ ยกเลิกรายการในตะกร้า</button>
+        <p class="hint center">ใช้เมื่อยังไม่ได้โอนเงิน · หากโอนแล้วให้แนบสลิปต่อ</p>
+        <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
     };
 
     body.onclick = (e) => {
       const m = e.target.closest("[data-m]");
       if (m && !m.disabled) { saveFields(); st.method = m.dataset.m; return draw(); }
-            if (e.target.closest("#back")) { e.preventDefault(); st.stage = "choose"; st.file = null; return draw(); }
+            if (e.target.closest("#cancelPo")) { setPending(null); return closeModal(); }
       if (e.target.closest("#promoBtn")) return applyPromo();
       if (e.target.closest("#goPay")) return goPay();
       if (e.target.closest("#sendSlip")) return sendSlip();
@@ -253,7 +285,10 @@
 
     async function goPay() {
       saveFields();
-      if (st.method === "general") { if (!STORE.promptpay) return msg("ร้านยังไม่ได้ตั้งค่าพร้อมเพย์"); st.stage = "pay"; return draw(); }
+      if (st.method === "general") {
+        setPending({ id: newId(), productId: p.id, price: p.price, created: Date.now() });
+        st.stage = "pay"; return draw();
+      }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
       busy(true);
       try {
@@ -278,6 +313,7 @@
   }
 
   function done(title, r) {
+    setPending(null);
     saveOrder({ ref: r.ref, title, date: new Date().toLocaleString("th-TH"), items: r.items });
     openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">ชำระเงินสำเร็จ ✦</h2>
       <p class="muted">${esc(title)}<br>รหัสอ้างอิง <b style="color:var(--gold-text)">${esc(r.ref)}</b></p>
@@ -309,7 +345,7 @@
     const b = e.target.closest("[data-buy]");
     if (b && !b.disabled) openCheckout(b.dataset.buy);
     const c = e.target.closest("[data-copy]");
-    if (c) { e.preventDefault(); navigator.clipboard.writeText(c.dataset.copy).then(() => (c.textContent = "คัดลอกแล้ว"), () => {}); }
+    if (c) { e.preventDefault(); navigator.clipboard.writeText(c.dataset.copy).then(() => { if (c.classList.contains("icon-copy")) c.innerHTML = "✓"; else c.textContent = "คัดลอกแล้ว"; }, () => {}); }
   });
   $("#cartBtn").onclick = openOrders;
   $("#cartFab").onclick = openOrders;
