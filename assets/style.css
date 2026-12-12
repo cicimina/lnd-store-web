@@ -269,3 +269,37 @@ html { scroll-padding-top: 12px; }
 .cart-fab.show { opacity: 1; transform: none; pointer-events: auto; }
 .cart-badge { position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--en); color: #14200c; font: 700 12px/20px "Noto Sans Thai", sans-serif; text-align: center; }
 @media (max-width: 600px) { .contact-fab { padding: 7px 12px; font-size: 13px; } }
+
+/* ---------- หน้า วิธีเข้าเกม ---------- */
+.guide-cta { width: fit-content; margin: 26px auto 0; padding: 0 28px; gap: 18px; text-decoration: none; }
+.back-btn { text-decoration: none; gap: 8px; padding: 10px 16px; }
+.back-btn b { font-weight: 500; font-size: 16px; }
+.g-main { padding: 30px 0 20px; max-width: 760px; text-align: center; }
+.g-title { font-size: clamp(28px, 6vw, 44px); margin: 6px 0 10px; text-shadow: 0 0 24px rgba(160, 200, 230, .35), 0 2px 10px rgba(0,0,0,.8); }
+.g-jump { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; margin: 26px 0 34px; }
+.g-chip { padding: 10px 22px; border: 1px solid var(--line); background: rgba(20, 18, 28, .45); color: var(--gold-text); text-decoration: none; border-radius: 6px; }
+.g-chip:hover { background: rgba(216,184,120,.12); }
+.g-step { text-align: left; background: var(--panel); backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px); border: 1px solid var(--line); border-radius: 12px; padding: 24px 22px 18px; margin-bottom: 26px; scroll-margin-top: 16px; }
+.g-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.g-kicker { font-size: 13px; letter-spacing: 4px; color: var(--gold-text); }
+.g-head h2 { font-size: clamp(22px, 5vw, 30px); margin-top: 4px; }
+.g-zoom { flex: none; padding: 8px 16px; border: 1px solid var(--line); background: rgba(20,18,28,.5); color: var(--gold-text); font: 500 15px "Noto Sans Thai", sans-serif; border-radius: 6px; cursor: pointer; }
+.g-desc { color: #cfc6b4; margin: 12px 0 16px; }
+.g-fig { margin: 0; cursor: zoom-in; border-radius: 6px; overflow: hidden; background: rgba(0,0,0,.25); position: relative; }
+.g-fig img { display: block; width: 100%; height: auto; }
+.g-missing { display: none; }
+.g-fig.missing { cursor: default; aspect-ratio: 3 / 4; border: 1.5px dashed var(--line); }
+.g-fig.missing img { display: none; }
+.g-fig.missing .g-missing { display: grid; place-items: center; position: absolute; inset: 0; color: var(--muted); }
+.g-foot { display: flex; justify-content: space-between; margin-top: 12px; color: #b9b1a3; font-size: 15px; }
+.g-foot a { color: var(--gold-text); text-decoration: none; }
+.g-back { width: fit-content; margin: 10px auto 0; padding: 0 30px; gap: 18px; text-decoration: none; }
+.lightbox { position: fixed; inset: 0; z-index: 70; background: rgba(5,5,10,.94); display: flex; flex-direction: column; }
+.lightbox[hidden] { display: none; }
+.lb-scroll { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 50px 10px 10px; touch-action: pan-x pan-y pinch-zoom; }
+.lb-scroll img { max-width: 100%; height: auto; cursor: zoom-in; margin: auto; }
+.lb-scroll img.big { max-width: none; width: 200%; cursor: zoom-out; margin: 0; }
+@media (min-width: 900px) { .lb-scroll img.big { width: 160%; } }
+.lightbox .x { z-index: 2; color: #fff; }
+.lb-hint { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0 12px; }
+.nw { white-space: nowrap; }
