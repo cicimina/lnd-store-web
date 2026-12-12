@@ -10,7 +10,7 @@
  *   STRIPE_SECRET_KEY  คีย์ลับ Stripe (sk_live_... หรือ sk_test_...)
  *   PROMPTPAY_ID       เบอร์หรือเลขบัตรพร้อมเพย์สำหรับสร้าง QR (แบบทั่วไป · ธนาคาร)
  *   TRUEMONEY_NUMBER   เบอร์ TrueMoney Wallet ของร้าน (แบบทั่วไป · TrueMoney)
- *   RECEIVER_NAME      (ไม่บังคับ) คำในชื่อบัญชีผู้รับ ใช้กันสลิปที่โอนเข้าบัญชีอื่น
+ *   RECEIVER_NAME      (แนะนำ) คำในชื่อบัญชีผู้รับ คั่นด้วย , ได้ เช่น ปภาดา,Prapada ใช้กันสลิปที่โอนเข้าบัญชีอื่น
  *   SITE_URL           (ไม่บังคับ) ลิงก์เว็บจริง เช่น https://lnd.store/ ใช้เป็นหน้ากลับจาก Stripe
  *
  * Username/Password จะถูกส่งออกไปเฉพาะหลังชำระเงินที่ตรวจแล้วเท่านั้น
@@ -147,15 +147,9 @@ function productOf(productId) {
 }
 
 // ---------------- แบบทั่วไป: EasySlip (ธนาคาร / TrueMoney) ----------------
-function verifySlip(body) {
-  const p = productOf(body.productId);
-  const key = PropertiesService.getScriptProperties().getProperty("EASYSLIP_KEY");
-  if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า EasySlip" };
-  const isTW = body.method === "truemoney";
-  const image = String(body.image || "");
-
+function easyslip(kind, image, key) {
   let res;
-  if (isTW) {
+  if (kind === "truemoney") {
     const b64 = image.replace(/^data:[^,]+,/, "");
     const blob = Utilities.newBlob(Utilities.base64Decode(b64), "image/jpeg", "slip.jpg");
     res = UrlFetchApp.fetch("https://api.easyslip.com/v1/verify/truewallet", {
@@ -167,11 +161,32 @@ function verifySlip(body) {
       payload: JSON.stringify({ data: image }), muteHttpExceptions: true,
     });
   }
-  const r = JSON.parse(res.getContentText() || "{}");
-  if (r.status !== 200 || !r.data) {
-    const m = { invalid_base64: "ไฟล์รูปไม่ถูกต้อง", invalid_image: "ไฟล์รูปไม่ถูกต้อง", image_size_too_large: "รูปใหญ่เกินไป", slip_pending: "ธนาคารยังไม่ยืนยันสลิป ลองใหม่ในอีก 5 นาที", slip_not_found: "ไม่พบข้อมูลสลิปนี้", qrcode_not_found: "ไม่พบ QR บนสลิป", quota_exceeded: "ระบบตรวจสลิปเต็มโควตา กรุณาติดต่อร้าน" };
-    return { ok: false, error: m[r.message] || "ตรวจสลิปไม่ผ่าน" };
+  try { return JSON.parse(res.getContentText() || "{}"); } catch (e) { return { status: res.getResponseCode(), message: "bad_response" }; }
+}
+
+function verifySlip(body) {
+  const p = productOf(body.productId);
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty("EASYSLIP_KEY");
+  if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า EasySlip" };
+  const image = String(body.image || "");
+
+  // ลองตามช่องทางที่ลูกค้าเลือกก่อน ถ้าไม่ผ่านให้ลองอีกแบบอัตโนมัติ
+  // (ลูกค้าหลายคนสแกน QR พร้อมเพย์ด้วยแอป TrueMoney หรือเลือกผิดช่อง สลิปจึงเป็นคนละแบบกับที่เลือก)
+  const first = body.method === "truemoney" ? "truemoney" : "bank";
+  const order = [first, first === "bank" ? "truemoney" : "bank"];
+  let r, kind;
+  for (const k of order) {
+    r = easyslip(k, image, key);
+    kind = k;
+    if (r.status === 200 && r.data) break;
+    if (["image_size_too_large", "invalid_base64", "quota_exceeded", "unauthorized", "slip_pending"].indexOf(r.message) !== -1) break;
   }
+  if (r.status !== 200 || !r.data) {
+    const m = { invalid_base64: "ไฟล์รูปไม่ถูกต้อง", invalid_image: "ไฟล์รูปไม่ถูกต้อง", image_size_too_large: "รูปใหญ่เกินไป", slip_pending: "ธนาคารยังไม่ยืนยันสลิป ลองใหม่ในอีก 5 นาที", slip_not_found: "ไม่พบข้อมูลสลิปนี้", qrcode_not_found: "ไม่พบ QR บนสลิป กรุณาใช้รูปสลิปเต็มใบ", quota_exceeded: "ระบบตรวจสลิปเต็มโควตา กรุณาติดต่อร้าน", unauthorized: "ระบบตรวจสลิปตั้งค่าไม่ถูกต้อง กรุณาติดต่อร้าน" };
+    return { ok: false, error: m[r.message] || "ตรวจสลิปไม่ผ่าน กรุณาติดต่อร้านพร้อมแนบสลิป" };
+  }
+  const isTW = kind === "truemoney";
   const d = r.data;
   const ref = isTW ? "TW:" + d.transactionId : String(d.transRef);
 
@@ -185,12 +200,17 @@ function verifySlip(body) {
   const ageH = (Date.now() - new Date(d.date).getTime()) / 36e5;
   if (ageH > SLIP_MAX_AGE_HOURS) return { ok: false, error: "สลิปนี้เก่าเกินไป" };
 
-  const want = PropertiesService.getScriptProperties().getProperty("RECEIVER_NAME");
-  if (want) {
-    const rc = d.receiver || {};
-    const names = isTW ? String(rc.name || "") : [rc.account && rc.account.name && rc.account.name.th, rc.account && rc.account.name && rc.account.name.en].filter(Boolean).join(" ");
-    if (names.indexOf(want) === -1) return { ok: false, error: "บัญชีผู้รับในสลิปไม่ใช่บัญชีของร้าน" };
-  }
+  // ตรวจว่าโอนเข้าบัญชีร้าน: ชื่อผู้รับต้องมีคำใน RECEIVER_NAME (ใส่ได้หลายคำ คั่นด้วย ,)
+  // TrueMoney ตรวจเลขท้าย 4 ตัวของเบอร์ผู้รับด้วย ถ้า EasySlip ส่งมา
+  const rc = d.receiver || {};
+  const want = (props.getProperty("RECEIVER_NAME") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const names = isTW ? String(rc.name || "") : [rc.account && rc.account.name && rc.account.name.th, rc.account && rc.account.name && rc.account.name.en, rc.displayName, rc.name].filter(Boolean).join(" ");
+  const nameOk = !want.length || want.some((w) => names.toLowerCase().indexOf(w.toLowerCase()) !== -1);
+  let phoneOk = true;
+  const tm = (props.getProperty("TRUEMONEY_NUMBER") || "").replace(/\D/g, "");
+  const rp = String(rc.phone || "").replace(/\D/g, "");
+  if (isTW && tm && rp.length >= 4) phoneOk = tm.slice(-4) === rp.slice(-4);
+  if (!nameOk || !phoneOk) return { ok: false, error: "บัญชีผู้รับในสลิปไม่ใช่บัญชีของร้าน" };
 
   return fulfil(ref, body.productId, 1);
 }

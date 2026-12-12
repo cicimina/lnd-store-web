@@ -18,7 +18,7 @@ Username/Password จะถูกส่งให้ผู้ซื้อหล�
 ## ติดตั้ง Apps Script (ทำครั้งเดียว)
 1. เปิดชีต "สต๊อก" > ส่วนขยาย > Apps Script
 2. วางโค้ดจาก `apps-script/Code.gs` แทนของเดิม ราคาอยู่ใน `PRODUCTS` (price = แบบทั่วไป, fastPrice = Fast Track)
-3. Project Settings > Script properties ใส่ค่า `EASYSLIP_KEY`, `STRIPE_SECRET_KEY`, `PROMPTPAY_ID`, `TRUEMONEY_NUMBER`, (ไม่บังคับ) `RECEIVER_NAME`, `SITE_URL`
+3. Project Settings > Script properties ใส่ค่า `EASYSLIP_KEY`, `STRIPE_SECRET_KEY`, `PROMPTPAY_ID`, `TRUEMONEY_NUMBER`, `RECEIVER_NAME` (แนะนำ ใส่ชื่อบัญชีรับเงิน คั่นด้วย , เช่น ไทย,อังกฤษ), `SITE_URL`
 4. Deploy > New deployment > Web app: Execute as **Me**, Who has access **Anyone**
 5. คัดลอกลิงก์ที่ลงท้าย `/exec` มาใส่ `API_URL` ใน `config.js` และใส่ลิงก์ติดต่อร้านใน `CONTACT_URL`
 6. ใน Stripe เปิดใช้ PromptPay (Settings > Payment methods) ถ้าจะใช้โค้ดโปรโมชั่น ให้สร้าง Promotion code ใน Stripe
