@@ -215,7 +215,7 @@ function verifySlip(body) {
   return fulfil(ref, body.productId, 1);
 }
 
-// ---------------- Fast Track: Stripe PromptPay ----------------
+// ---------------- Fast Track: Stripe (PromptPay หรือบัตร) ----------------
 function stripe(method, path, payload) {
   const key = PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY");
   if (!key) throw new Error("ยังไม่ได้ตั้งค่า Stripe");
@@ -259,6 +259,7 @@ function stripeCheckout(body) {
   const payload = {
     mode: "payment",
     "payment_method_types[0]": "promptpay",
+    "payment_method_types[1]": "card",
     customer_email: email,
     success_url: site + "?session_id={CHECKOUT_SESSION_ID}",
     cancel_url: site,

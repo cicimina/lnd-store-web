@@ -181,7 +181,7 @@
   function openCheckout(id) {
     const p = STORE.products.find((x) => x.id === id);
     if (!p || !p.stock) return;
-    const st = { method: STORE.stripe ? "fast" : "general", sub: "bank", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: "choose" };
+    const st = { method: STORE.stripe ? "fast" : "general", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: "choose" };
     const price = () => st.method === "fast" ? Math.max(0, p.fastPrice - (st.promo ? st.promo.amountOff : 0)) : p.price;
     const head = () => `<div class="m-kicker">L&amp;D GACHA SHOP</div>
       <h2 class="m-title">ไอดีเซิร์ฟเวอร์ ${esc(p.type)}</h2><hr class="m-line">
@@ -193,12 +193,10 @@
         <p class="m-note">เลือกช่องทางชำระเงินได้เลย ไม่ต้องเข้าสู่ระบบและไม่มีเวลานับถอยหลัง ระบบจะเลือกไอดีให้หลังยืนยันการชำระเงิน</p>
         <div class="m-label">ช่องทางชำระเงิน</div>
         <button class="opt ${st.method === "fast" ? "on" : ""}" data-m="fast" ${STORE.stripe ? "" : "disabled"}>${ICON_QR}
-          <span><b>Fast Track · PromptPay · ฿${fmt(p.fastPrice)}</b><small>Stripe สร้าง QR ตามคำสั่งซื้อ • ไม่ต้องแนบสลิป</small></span></button>
+          <span><b>Fast Track · PromptPay / บัตร · ฿${fmt(p.fastPrice)}</b><small>ผ่าน Stripe • สแกน QR หรือจ่ายบัตร • ไม่ต้องแนบสลิป</small></span></button>
         <button class="opt ${st.method === "general" ? "on" : ""}" data-m="general">${ICON_UP}
-          <span><b>แบบทั่วไป · ฿${fmt(p.price)}</b><small>ธนาคารหรือ TrueMoney • แนบสลิปตรวจด้วย EasySlip</small></span></button>
-        ${st.method === "general" ? `
-          <button class="opt sub-opt ${st.sub === "bank" ? "on" : ""}" data-s="bank"><b>ธนาคาร · พร้อมเพย์</b></button>
-          <button class="opt sub-opt ${st.sub === "truemoney" ? "on" : ""}" data-s="truemoney" ${STORE.truemoney ? "" : "disabled"}><b>TrueMoney Wallet</b></button>` : `
+          <span><b>แบบทั่วไป · พร้อมเพย์ · ฿${fmt(p.price)}</b><small>สแกนได้ทั้งแอปธนาคารและ TrueMoney • แนบสลิป</small></span></button>
+        ${st.method === "general" ? "" : `
           <div class="promo"><div class="promo-head"><b>โค้ดโปรโมชั่น</b><span>เฉพาะ Fast Track</span></div>
             <div class="promo-row"><input class="input" id="promo" placeholder="กรอกโค้ดของคุณ" value="${esc(st.promo ? st.promo.code : "")}"><button class="btn-olive" id="promoBtn">ใช้โค้ด</button></div>
             <div id="promoMsg">${st.promo ? `<div class="msg ok">${esc(st.promo.label)}</div>` : ""}</div></div>
@@ -212,11 +210,9 @@
     };
 
     const drawPay = () => {
-      const isBank = st.sub === "bank";
       openModal(`${head()}
-        ${isBank && STORE.promptpay ? `<div class="qr"><img alt="QR พร้อมเพย์" src="${qrImg(promptpayPayload(STORE.promptpay, price()))}"></div>
-          <p class="pay-info">สแกนจ่าย <b>฿${fmt(price())}</b><br><span class="muted">พร้อมเพย์ ${esc(STORE.promptpay)}</span></p>` :
-          `<p class="pay-info">โอนเข้า TrueMoney Wallet <b>${esc(STORE.truemoney)}</b><br>ยอด <b>฿${fmt(price())}</b></p>`}
+        <div class="qr"><img alt="QR พร้อมเพย์" src="${qrImg(promptpayPayload(STORE.promptpay, price()))}"></div>
+        <p class="pay-info">สแกนจ่าย <b>฿${fmt(price())}</b><br><span class="muted">พร้อมเพย์ ${esc(STORE.promptpay)} · สแกนได้ทั้งแอปธนาคารและ TrueMoney</span></p>
         <label class="drop"><input type="file" id="slip" accept="image/*"><span>${st.file ? "📎 " + esc(st.file.name) : "แตะเพื่อแนบรูปสลิป"}</span></label>
         <div id="payMsg"></div>
         <button class="btn-gold center" id="sendSlip" ${st.file ? "" : "disabled"}><span>ตรวจสลิปและรับไอดี</span><span>→</span></button>
@@ -224,10 +220,9 @@
     };
 
     body.onclick = (e) => {
-      const m = e.target.closest("[data-m]"), s = e.target.closest("[data-s]");
+      const m = e.target.closest("[data-m]");
       if (m && !m.disabled) { saveFields(); st.method = m.dataset.m; return draw(); }
-      if (s && !s.disabled) { st.sub = s.dataset.s; return draw(); }
-      if (e.target.closest("#back")) { e.preventDefault(); st.stage = "choose"; st.file = null; return draw(); }
+            if (e.target.closest("#back")) { e.preventDefault(); st.stage = "choose"; st.file = null; return draw(); }
       if (e.target.closest("#promoBtn")) return applyPromo();
       if (e.target.closest("#goPay")) return goPay();
       if (e.target.closest("#sendSlip")) return sendSlip();
@@ -257,7 +252,7 @@
 
     async function goPay() {
       saveFields();
-      if (st.method === "general") { st.stage = "pay"; return draw(); }
+      if (st.method === "general") { if (!STORE.promptpay) return msg("ร้านยังไม่ได้ตั้งค่าพร้อมเพย์"); st.stage = "pay"; return draw(); }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
       busy(true);
       try {
@@ -273,7 +268,7 @@
       busy(true);
       try {
         const image = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(st.file); });
-        const r = await api("verifySlip", { productId: p.id, method: st.sub, image });
+        const r = await api("verifySlip", { productId: p.id, method: "bank", image });
         if (!r.ok) { busy(false); return msg(esc(r.error || "ตรวจสลิปไม่ผ่าน")); }
         done(`ไอดีเซิร์ฟเวอร์ ${p.type} · ${p.name}`, r);
       } catch (err) { busy(false); msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
