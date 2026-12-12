@@ -67,6 +67,9 @@ function doPost(e) {
       case "verifySlip": return json(verifySlip(body));
       case "stripeCheckout": return json(stripeCheckout(body));
       case "stripeConfirm": return json(stripeConfirm(body));
+      case "stripeQR": return json(stripeQR(body));
+      case "stripeStatus": return json(stripeStatus(body));
+      case "stripeCancel": return json(stripeCancel(body));
       case "checkPromo": return json(checkPromo(body));
       default: return json({ ok: false, error: "unknown action" });
     }
@@ -286,8 +289,7 @@ function stripeCheckout(body) {
   const [type, name] = body.productId.split("|");
   const payload = {
     mode: "payment",
-    "payment_method_types[0]": "promptpay",
-    "payment_method_types[1]": "card",
+    "payment_method_types[0]": body.card ? "card" : "promptpay",
     customer_email: email,
     success_url: site + "?session_id={CHECKOUT_SESSION_ID}",
     cancel_url: site,
@@ -332,4 +334,67 @@ function stripeConfirm(body) {
 // ---------------- util ----------------
 function json(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------------- Fast Track: QR PromptPay บนหน้าเว็บ (Stripe PaymentIntent) ----------------
+function stripeQR(body) {
+  const p = productOf(body.productId);
+  const available = readStock().filter((r) => r.key === body.productId && r.status === READY).length;
+  if (!available) return { ok: false, error: "สินค้าหมด" };
+  const email = String(body.email || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "อีเมลไม่ถูกต้อง" };
+  let amount = p.fastPrice, promo = "";
+  if (body.promo) {
+    const pc = findPromo(body.promo);
+    if (!pc) return { ok: false, error: "โค้ดโปรโมชั่นใช้ไม่ได้" };
+    amount = Math.max(10, p.fastPrice - discountFor(pc, p.fastPrice).off);
+    promo = pc.code;
+  }
+  const pi = stripe("post", "payment_intents", {
+    amount: String(Math.round(amount * 100)),
+    currency: "thb",
+    "payment_method_types[0]": "promptpay",
+    "payment_method_data[type]": "promptpay",
+    "payment_method_data[billing_details][email]": email,
+    receipt_email: email,
+    confirm: "true",
+    description: "ไอดีเซิร์ฟเวอร์ " + body.productId.replace("|", " · "),
+    "metadata[productId]": body.productId,
+    "metadata[promo]": promo,
+  });
+  if (pi.error) return { ok: false, error: pi.error.message || "สร้าง QR ไม่สำเร็จ" };
+  const q = pi.next_action && pi.next_action.promptpay_display_qr_code;
+  if (!q) return { ok: false, error: "สร้าง QR ไม่สำเร็จ กรุณาเปิด PromptPay ใน Stripe" };
+  return { ok: true, pi: pi.id, qr: q.image_url_png || "", data: q.data || "", amount };
+}
+
+function stripeStatus(body) {
+  const id = String(body.pi || "");
+  if (!/^pi_[A-Za-z0-9]+$/.test(id)) return { ok: false, error: "รหัสการชำระเงินไม่ถูกต้อง" };
+  const pi = stripe("get", "payment_intents/" + id);
+  if (pi.error) return { ok: false, error: "ไม่พบรายการชำระเงิน" };
+  if (pi.status === "succeeded") {
+    const productId = pi.metadata && pi.metadata.productId;
+    productOf(productId);
+    const [type, name] = productId.split("|");
+    const r = fulfil("STRIPE:" + pi.id, productId, 1);
+    if (!r.ok && r.outOfStock) {
+      stripe("post", "refunds", { payment_intent: pi.id });
+      return { ok: false, error: "ขออภัย สินค้าหมดระหว่างชำระเงิน ระบบคืนเงินให้อัตโนมัติแล้ว" };
+    }
+    r.title = `ไอดีเซิร์ฟเวอร์ ${type} · ${name}`;
+    return r;
+  }
+  if (pi.status === "canceled" || (pi.status === "requires_payment_method" && pi.last_payment_error)) {
+    return { ok: false, error: "QR หมดอายุหรือถูกยกเลิกแล้ว กรุณาสั่งใหม่" };
+  }
+  return { ok: false, pending: true };
+}
+
+function stripeCancel(body) {
+  const id = String(body.pi || "");
+  if (!/^pi_[A-Za-z0-9]+$/.test(id)) return { ok: false };
+  const pi = stripe("get", "payment_intents/" + id);
+  if (pi.status === "requires_action" || pi.status === "requires_payment_method") stripe("post", "payment_intents/" + id + "/cancel");
+  return { ok: true };
 }

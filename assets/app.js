@@ -33,6 +33,9 @@
       if (action === "stock") return res({ ok: true, products, promptpay: "0812345678", truemoney: "0812345678", stripe: true });
       if (action === "checkPromo") return res(String(p.code).toUpperCase() === "DEMO10" ? { ok: true, label: "ลด ฿10", amountOff: 10 } : { ok: false, error: "ไม่พบโค้ดนี้ (ลองใช้ DEMO10)" });
       if (action === "verifySlip") return res({ ok: true, ref: "DEMO-" + Date.now().toString(36).toUpperCase(), items: [{ username: "DemoUser01", password: "12345678" }] });
+      if (action === "stripeQR") return res({ ok: true, pi: "pi_demo" + Date.now().toString(36), data: promptpayPayload("0812345678", p.amount || 105), amount: p.amount || 105 });
+      if (action === "stripeStatus") return res({ ok: false, pending: true });
+      if (action === "stripeCancel") return res({ ok: true });
       if (action === "stripeCheckout") return res({ ok: false, error: "โหมดตัวอย่าง: ยังไม่ได้ใส่ Stripe key จึงยังเปิดหน้าสแกน PromptPay ของ Stripe ไม่ได้" });
       res({ ok: false, error: "unknown action" });
     }, 700));
@@ -57,7 +60,7 @@
     p += "6304";
     return p + crc16(p);
   }
-  function qrImg(text) { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(6, 2); }
+  function qrImg(text) { if (typeof qrcode !== "function") return ""; const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createDataURL(6, 2); }
 
   // ---------------- Mirror art ----------------
   function mirror(type, c1, c2, sub) {
@@ -150,6 +153,7 @@
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(16) + Math.random().toString(16).slice(2)).replace(/-/g, "");
   const ICON_CLOCK = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
   const ICON_COPY = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>`;
+  const ICON_SYNC = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg>`;
   const ICON_SHIELD = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 5 6v6c0 4 3 7.5 7 9 4-1.5 7-5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>`;
 
   // ---------------- Orders ("ตะกร้าของฉัน") ----------------
@@ -194,19 +198,19 @@
     const p = STORE.products.find((x) => x.id === id);
     if (!p || (!p.stock && !resume)) return;
     const st = { method: STORE.stripe ? "fast" : "general", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: resume ? "pay" : "choose" };
-    if (resume) st.method = "general";
+    if (resume) st.method = (pending() || {}).fast ? "fast" : "general";
     const price = () => st.method === "fast" ? Math.max(0, p.fastPrice - (st.promo ? st.promo.amountOff : 0)) : p.price;
     const head = () => `<div class="m-kicker">L&amp;D GACHA SHOP</div>
       <h2 class="m-title">ไอดีเซิร์ฟเวอร์ ${esc(p.type)}</h2><hr class="m-line">
       <div class="m-prod"><div class="m-badge">${esc(p.type)}</div><div><b>${esc(p.name)}</b><small>Disney Twisted-Wonderland</small></div><div class="m-price">฿${fmt(price())}</div></div><hr class="m-line">`;
 
     const draw = () => {
-      if (st.stage === "pay") return drawPay();
+      if (st.stage === "pay") return (pending() || {}).fast ? drawFast() : drawPay();
       openModal(`${head()}
         <p class="m-note">เลือกช่องทางชำระเงินได้เลย ไม่ต้องเข้าสู่ระบบและไม่มีเวลานับถอยหลัง ระบบจะเลือกไอดีให้หลังยืนยันการชำระเงิน</p>
         <div class="m-label">ช่องทางชำระเงิน</div>
         <button class="opt ${st.method === "fast" ? "on" : ""}" data-m="fast" ${STORE.stripe ? "" : "disabled"}>${ICON_QR}
-          <span><b>Fast Track · PromptPay / บัตร · ฿${fmt(p.fastPrice)}</b><small>ผ่าน Stripe • สแกน QR หรือจ่ายบัตร • ไม่ต้องแนบสลิป</small></span></button>
+          <span><b>Fast Track · PromptPay · ฿${fmt(p.fastPrice)}</b><small>สแกน QR บนหน้านี้ • ยืนยันอัตโนมัติ • ไม่ต้องแนบสลิป</small></span></button>
         <button class="opt ${st.method === "general" ? "on" : ""}" data-m="general">${ICON_UP}
           <span><b>แบบทั่วไป · พร้อมเพย์ · ฿${fmt(p.price)}</b><small>สแกนได้ทั้งแอปธนาคารและ TrueMoney • แนบสลิป</small></span></button>
         ${st.method === "general" ? "" : `
@@ -216,7 +220,8 @@
           <div class="m-label" style="font-size:19px;color:#f4ecd9">อีเมลสำหรับชำระเงิน</div>
           <input class="input email" id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(st.email)}">
           <label class="check"><input type="checkbox" id="remember" ${st.remember ? "checked" : ""}> จำอีเมลในเบราว์เซอร์นี้สำหรับครั้งต่อไป</label>
-          <p class="hint">กรอกครั้งแรก แล้วระบบจะจำหลังสร้าง QR สำเร็จ • รับไอดีบนหน้าเว็บนี้</p>`}
+          <p class="hint">กรอกครั้งแรก แล้วระบบจะจำหลังสร้าง QR สำเร็จ • รับไอดีบนหน้าเว็บนี้</p>
+          <button class="po-card" id="payCard">หรือจ่ายด้วยบัตรเครดิต/เดบิต (หน้าชำระเงิน Stripe) ↗</button>`}
         <div id="payMsg"></div>
         <button class="btn-gold center" id="goPay" style="margin-top:8px"><span>ไปชำระเงิน</span><span>→</span></button>
         <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
@@ -252,12 +257,60 @@
         <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
     };
 
+    let pollT = null;
+    const stopPoll = () => { clearTimeout(pollT); pollT = null; };
+    const drawFast = () => {
+      const po = pending();
+      const amt = po.price;
+      const qr = po.qr || (po.data ? qrImg(po.data) : "");
+      openModal(`<div class="m-kicker">L&amp;D GACHA SHOP</div><h2 class="m-title">คำสั่งซื้อของคุณ</h2>
+        <div class="po-status">${ICON_CLOCK}<div><b>รอโอน / ยืนยันอัตโนมัติ</b>
+          <p>กรุณารอสักครู่ อย่าปิดหรือรีเฟรชหน้านี้ ไม่ต้องแนบสลิป ระบบกำลังรอยืนยันเงินเข้า</p>
+          <p class="po-sub">สลับไปแอปธนาคารได้ แล้วกลับมาเบราว์เซอร์เดิม · ไม่ต้องโอนซ้ำ</p></div></div>
+        <div class="po-line"><span>${esc(p.type)} • ${esc(p.name)}</span><span class="m-price">฿${fmt(amt)}</span></div>
+        <div class="po-id">เลขคำสั่งซื้อ ${esc(po.id.slice(3, 11))}… <button class="icon-copy" data-copy="${esc(po.id)}" aria-label="คัดลอกเลขคำสั่งซื้อ">${ICON_COPY}</button></div>
+        <div class="po-qr"><div class="po-qr-title">${ICON_QR} QR ชำระเงิน Fast Track · PromptPay</div>
+          ${qr ? `<img src="${esc(qr)}" alt="QR พร้อมเพย์ ยอด ${amt} บาท" class="qr-gen">
+          <a class="po-save" href="${esc(qr)}" target="_blank" rel="noopener">เปิดรูป QR เพื่อบันทึก</a>` : ""}
+          <p class="muted center">QR นี้สำหรับยอด ฿${Number(amt).toFixed(2)} • ตรวจชื่อผู้รับก่อนโอน</p></div>
+        <div class="po-status po-wait">${ICON_SYNC}<div><b>รอยืนยันการชำระเงินอัตโนมัติ</b>
+          <p>สแกน QR แล้วกลับมาหน้านี้ ระบบจะแสดงไอดีให้เมื่อยืนยันเงินเข้า</p>
+          <p class="po-sub">ไม่ต้องแนบสลิป • ตรวจสถานะทุก 3 วินาที</p>
+          <button class="po-check" id="checkNow">${ICON_SYNC}<span>ตรวจสถานะล่าสุด</span></button></div></div>
+        <div id="payMsg"></div>
+        <button class="po-cancel" id="cancelPo">✕ ยกเลิกรายการในตะกร้า</button>
+        <p class="hint center">ใช้เมื่อยังไม่ได้โอนเงิน · หากโอนแล้วให้รอสักครู่</p>
+        <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
+      poll(0);
+    };
+    async function poll(delay) {
+      stopPoll();
+      pollT = setTimeout(async () => {
+        const po = pending();
+        if (!po || !po.fast || modal.hidden) return stopPoll();
+        if (Date.now() - po.created > 30 * 60 * 1000) { stopPoll(); return msg("QR หมดอายุแล้ว ถ้ายังไม่ได้โอน ให้ยกเลิกแล้วสั่งใหม่ ถ้าโอนแล้วกรุณาติดต่อร้าน"); }
+        try {
+          const r = await api("stripeStatus", { pi: po.id });
+          if (pending() && pending().id !== po.id) return;
+          if (r.ok) { stopPoll(); return done(r.title || `ไอดีเซิร์ฟเวอร์ ${p.type} · ${p.name}`, r); }
+          if (!r.pending) { stopPoll(); return msg(esc(r.error || "ยืนยันไม่สำเร็จ กรุณาติดต่อร้าน")); }
+        } catch (err) {}
+        poll(3000);
+      }, delay);
+    }
+
     body.onclick = (e) => {
       const m = e.target.closest("[data-m]");
       if (m && !m.disabled) { saveFields(); st.method = m.dataset.m; return draw(); }
-            if (e.target.closest("#cancelPo")) { setPending(null); return closeModal(); }
+      if (e.target.closest("#checkNow")) return poll(0);
+      if (e.target.closest("#cancelPo")) {
+        const po = pending();
+        if (po && po.fast) api("stripeCancel", { pi: po.id }).catch(() => {});
+        stopPoll(); setPending(null); return closeModal();
+      }
       if (e.target.closest("#promoBtn")) return applyPromo();
       if (e.target.closest("#goPay")) return goPay();
+      if (e.target.closest("#payCard")) return payCard();
       if (e.target.closest("#sendSlip")) return sendSlip();
     };
     body.onchange = (e) => { if (e.target.id === "slip") { st.file = e.target.files[0] || null; drawPay(); } };
@@ -292,7 +345,20 @@
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
       busy(true);
       try {
-        const r = await api("stripeCheckout", { productId: p.id, email: st.email, promo: st.promo ? st.promo.code : "", returnUrl: location.origin + location.pathname });
+        const r = await api("stripeQR", { productId: p.id, email: st.email, promo: st.promo ? st.promo.code : "", amount: price() });
+        if (!r.ok) { busy(false); return msg(esc(r.error || "สร้าง QR ไม่สำเร็จ")); }
+        store.set("lnd_email", st.remember ? st.email : "");
+        setPending({ id: r.pi, productId: p.id, price: r.amount, qr: r.qr || "", data: r.data || "", created: Date.now(), fast: true });
+        st.stage = "pay"; draw();
+      } catch (err) { busy(false); msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    }
+
+    async function payCard() {
+      saveFields();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
+      busy(true);
+      try {
+        const r = await api("stripeCheckout", { productId: p.id, email: st.email, promo: st.promo ? st.promo.code : "", card: true, returnUrl: location.origin + location.pathname });
         if (!r.ok) { busy(false); return msg(esc(r.error || "สร้างรายการชำระเงินไม่สำเร็จ")); }
         store.set("lnd_email", st.remember ? st.email : "");
         location.href = r.url;

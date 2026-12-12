@@ -333,3 +333,8 @@ html { scroll-padding-top: 12px; }
 .po-drop small { color: var(--muted); }
 #sendSlip svg { flex: none; }
 .po-cancel { display: block; width: 100%; padding: 14px; margin-top: 18px; border: 1px solid rgba(255, 142, 150, .35); background: transparent; color: #ffc2c8; border-radius: 8px; font: 500 16px "Noto Sans Thai", sans-serif; cursor: pointer; }
+
+.po-wait { margin-top: 4px; }
+.po-check { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 12px; background: none; border: 0; padding: 0; color: #c9a7f5; font: inherit; font-size: 16px; cursor: pointer; }
+.po-check svg { width: 24px; height: 24px; }
+.po-card { display: block; margin: 10px 0 4px; background: none; border: 0; padding: 0; color: #c9a7f5; font: inherit; font-size: 14px; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
