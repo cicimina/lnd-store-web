@@ -31,7 +31,8 @@
     ];
     return new Promise((res) => setTimeout(() => {
       if (action === "stock") return res({ ok: true, products, promptpay: "0812345678", truemoney: "0812345678", stripe: true });
-      if (action === "checkPromo") return res(String(p.code).toUpperCase() === "DEMO10" ? { ok: true, label: "ลด ฿10", amountOff: 10 } : { ok: false, error: "ไม่พบโค้ดนี้ (ลองใช้ DEMO10)" });
+      if (action === "checkPromo") { const c = String(p.code).toUpperCase(); return res(c === "DEMO10" ? { ok: true, label: "ลด 10%", pct: 10 } : c === "ADMIN" ? { ok: true, label: "ลด 100%", pct: 100 } : { ok: false, error: "ไม่พบโค้ดนี้ (ลองใช้ DEMO10 หรือ ADMIN)" }); }
+      if (action === "freeClaim") return res({ ok: true, ref: "PROMO-DEMO", items: [{ username: "DemoUser01", password: "12345678" }] });
       if (action === "verifySlip") return res({ ok: true, ref: "DEMO-" + Date.now().toString(36).toUpperCase(), items: [{ username: "DemoUser01", password: "12345678" }] });
       if (action === "stripeQR") return res({ ok: true, pi: "pi_demo" + Date.now().toString(36), data: promptpayPayload("0812345678", p.amount || 105), amount: p.amount || 105 });
       if (action === "stripeStatus") return res({ ok: false, pending: true });
@@ -199,7 +200,9 @@
     if (!p || (!p.stock && !resume)) return;
     const st = { method: STORE.stripe ? "fast" : "general", promo: null, email: store.get("lnd_email", ""), remember: true, file: null, stage: resume ? "pay" : "choose" };
     if (resume) st.method = (pending() || {}).fast ? "fast" : "general";
-    const price = () => st.method === "fast" ? Math.max(0, p.fastPrice - (st.promo ? st.promo.amountOff : 0)) : p.price;
+    const base = () => st.method === "fast" ? p.fastPrice : p.price;
+    const offOf = (pr) => !pr ? 0 : pr.pct ? Math.round(base() * pr.pct) / 100 : pr.method === st.method ? pr.amountOff : 0;
+    const price = () => st.stage === "pay" && pending() ? pending().price : Math.max(0, base() - offOf(st.promo));
     const head = () => `<div class="m-kicker">L&amp;D GACHA SHOP</div>
       <h2 class="m-title">ไอดีเซิร์ฟเวอร์ ${esc(p.type)}</h2><hr class="m-line">
       <div class="m-prod"><div class="m-badge">${esc(p.type)}</div><div><b>${esc(p.name)}</b><small>Disney Twisted-Wonderland</small></div><div class="m-price">฿${fmt(price())}</div></div><hr class="m-line">`;
@@ -213,17 +216,17 @@
           <span><b>Fast Track · PromptPay · ฿${fmt(p.fastPrice)}</b><small>สแกน QR บนหน้านี้ • ยืนยันอัตโนมัติ • ไม่ต้องแนบสลิป</small></span></button>
         <button class="opt ${st.method === "general" ? "on" : ""}" data-m="general">${ICON_UP}
           <span><b>แบบทั่วไป · พร้อมเพย์ · ฿${fmt(p.price)}</b><small>สแกนได้ทั้งแอปธนาคารและ TrueMoney • แนบสลิป</small></span></button>
-        ${st.method === "general" ? "" : `
-          <div class="promo"><div class="promo-head"><b>โค้ดโปรโมชั่น</b><span>เฉพาะ Fast Track</span></div>
-            <div class="promo-row"><input class="input" id="promo" placeholder="กรอกโค้ดของคุณ" value="${esc(st.promo ? st.promo.code : "")}"><button class="btn-olive" id="promoBtn">ใช้โค้ด</button></div>
-            <div id="promoMsg">${st.promo ? `<div class="msg ok">${esc(st.promo.label)}</div>` : ""}</div></div>
+        <div class="promo"><div class="promo-head"><b>โค้ดโปรโมชั่น</b><span>ใช้ได้ทั้ง 2 ช่องทาง</span></div>
+          <div class="promo-row"><input class="input" id="promo" placeholder="กรอกโค้ดของคุณ" value="${esc(st.promo ? st.promo.code : "")}"><button class="btn-olive" id="promoBtn">ใช้โค้ด</button></div>
+          <div id="promoMsg">${st.promo ? `<div class="msg ok">${esc(st.promo.label)} · เหลือ ฿${fmt(price())}</div>` : ""}</div></div>
+        ${st.method === "general" || price() === 0 ? "" : `
           <div class="m-label" style="font-size:19px;color:#f4ecd9">อีเมลสำหรับชำระเงิน</div>
           <input class="input email" id="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" value="${esc(st.email)}">
           <label class="check"><input type="checkbox" id="remember" ${st.remember ? "checked" : ""}> จำอีเมลในเบราว์เซอร์นี้สำหรับครั้งต่อไป</label>
           <p class="hint">กรอกครั้งแรก แล้วระบบจะจำหลังสร้าง QR สำเร็จ • รับไอดีบนหน้าเว็บนี้</p>
           <button class="po-card" id="payCard">หรือจ่ายด้วยบัตรเครดิต/เดบิต (หน้าชำระเงิน Stripe) ↗</button>`}
         <div id="payMsg"></div>
-        <button class="btn-gold center" id="goPay" style="margin-top:8px"><span>ไปชำระเงิน</span><span>→</span></button>
+        <button class="btn-gold center" id="goPay" style="margin-top:8px"><span>${price() === 0 ? "รับไอดีฟรี" : "ไปชำระเงิน"}</span><span>→</span></button>
         <a class="m-contact" href="${esc(contactUrl())}" target="_blank" rel="noopener">ติดต่อร้าน ↗</a>`);
     };
 
@@ -329,17 +332,25 @@
       if (!code) return;
       $("#promoMsg").innerHTML = `<div class="spin"></div>`;
       try {
-        const r = await api("checkPromo", { code, productId: p.id });
+        const r = await api("checkPromo", { code, productId: p.id, method: st.method });
         if (!r.ok) { st.promo = null; draw(); $("#promo").value = code; $("#promoMsg").innerHTML = `<div class="msg err">${esc(r.error || "ใช้โค้ดไม่ได้")}</div>`; return; }
-        st.promo = { code, label: r.label, amountOff: Number(r.amountOff) || 0 };
+        st.promo = { code, label: r.label, pct: Number(r.pct) || 0, amountOff: Number(r.amountOff) || 0, method: st.method };
         draw();
       } catch (err) { $("#promoMsg").innerHTML = `<div class="msg err">เชื่อมต่อไม่สำเร็จ</div>`; }
     }
 
     async function goPay() {
       saveFields();
+      if (st.promo && price() === 0) {
+        busy(true);
+        try {
+          const r = await api("freeClaim", { productId: p.id, promo: st.promo.code, method: st.method });
+          if (!r.ok) { busy(false); return msg(esc(r.error || "ใช้โค้ดไม่สำเร็จ")); }
+          return done(`ไอดีเซิร์ฟเวอร์ ${p.type} · ${p.name}`, r);
+        } catch (err) { busy(false); return msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+      }
       if (st.method === "general") {
-        setPending({ id: newId(), productId: p.id, price: p.price, created: Date.now() });
+        setPending({ id: newId(), productId: p.id, price: price(), promo: st.promo ? st.promo.code : "", created: Date.now() });
         st.stage = "pay"; return draw();
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(st.email)) return msg("กรุณากรอกอีเมลให้ถูกต้อง");
@@ -370,7 +381,7 @@
       busy(true);
       try {
         const image = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(st.file); });
-        const r = await api("verifySlip", { productId: p.id, method: "bank", image });
+        const r = await api("verifySlip", { productId: p.id, method: "bank", image, promo: (pending() || {}).promo || "" });
         if (!r.ok) { busy(false); return msg(esc(r.error || "ตรวจสลิปไม่ผ่าน")); }
         done(`ไอดีเซิร์ฟเวอร์ ${p.type} · ${p.name}`, r);
       } catch (err) { busy(false); msg("เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง"); }

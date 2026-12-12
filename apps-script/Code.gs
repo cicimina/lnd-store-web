@@ -68,6 +68,7 @@ function doPost(e) {
       case "stripeCheckout": return json(stripeCheckout(body));
       case "stripeConfirm": return json(stripeConfirm(body));
       case "stripeQR": return json(stripeQR(body));
+      case "freeClaim": return json(freeClaim(body));
       case "stripeStatus": return json(stripeStatus(body));
       case "stripeCancel": return json(stripeCancel(body));
       case "checkPromo": return json(checkPromo(body));
@@ -225,7 +226,9 @@ function verifySlip(body) {
   if (already.length) return { ok: true, ref, items: itemsFromUsernames(already), repeat: true };
 
   const amount = Number(d.amount && typeof d.amount === "object" ? d.amount.amount : d.amount);
-  if (!(amount >= p.price)) return { ok: false, error: `ยอดในสลิป ฿${amount} ไม่ถึงราคา ฿${p.price}` };
+  let need = p.price;
+  if (body.promo) { const pr = promoPrice(body.promo, p.price, false); if (pr.ok) need = pr.final; }
+  if (!(amount >= need)) return { ok: false, error: `ยอดในสลิป ฿${amount} ไม่ถึงราคา ฿${need}` };
 
   const when = d.time && !/T/.test(String(d.date)) ? new Date(d.date + "T" + d.time + "+07:00") : new Date(d.date);
   const ageH = (Date.now() - when.getTime()) / 36e5;
@@ -270,12 +273,68 @@ function discountFor(pc, priceBaht) {
   return { off: 0, label: "" };
 }
 
+// ---------------- โค้ดโปรโมชั่น: แท็บ Promo ในชีต (ใช้ได้ทั้ง 2 ช่องทาง) ----------------
+// Promo : วันที่เริ่ม | วันที่หมดเขต | ส่วนลด(เป็นเปอร์เซ็นต์) | รหัสโปร   (ใช้ได้ถึงสิ้นวันหมดเขต)
+const PROMO_SHEET = "Promo";
+function promoDate(v, endOfDay) {
+  let d = null;
+  if (v instanceof Date) d = new Date(v.getTime());
+  else {
+    const m = String(v || "").trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+    if (m) d = new Date(Number(m[3]) > 2400 ? Number(m[3]) - 543 : Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  }
+  if (!d || isNaN(d)) return null;
+  if (endOfDay) d.setHours(23, 59, 59, 999); else d.setHours(0, 0, 0, 0);
+  return d;
+}
+function sheetPromo(code) {
+  const sh = book().getSheetByName(PROMO_SHEET);
+  if (!sh) return null;
+  const want = String(code || "").trim().toUpperCase();
+  const rows = sh.getDataRange().getValues().slice(1);
+  const now = new Date();
+  for (const r of rows) {
+    if (String(r[3] || "").trim().toUpperCase() !== want) continue;
+    const start = promoDate(r[0], false), end = promoDate(r[1], true);
+    const pct = Math.max(0, Math.min(100, Number(r[2]) || 0));
+    if ((start && now < start) || (end && now > end) || !pct) return { expired: true };
+    return { pct };
+  }
+  return null;
+}
+// คืนราคาหลังหักส่วนลด: base = ราคาของช่องทางที่ลูกค้าเลือก
+function promoPrice(code, base, allowStripe) {
+  code = String(code || "").trim();
+  if (!code) return { ok: true, final: base, off: 0, label: "" };
+  const sp = sheetPromo(code);
+  if (sp && sp.pct) {
+    const off = Math.round(base * sp.pct) / 100;
+    return { ok: true, final: Math.max(0, base - off), off, label: `ลด ${sp.pct}%`, pct: sp.pct, source: "sheet" };
+  }
+  if (sp && sp.expired) return { ok: false, error: "โค้ดนี้หมดอายุหรือยังไม่เริ่มใช้" };
+  if (allowStripe && setting("STRIPE_SECRET_KEY")) {
+    const pc = findPromo(code);
+    if (pc) { const d = discountFor(pc, base); return { ok: true, final: Math.max(0, base - d.off), off: d.off, label: d.label, source: "stripe", pc }; }
+  }
+  return { ok: false, error: "ไม่พบโค้ดนี้ หรือโค้ดหมดอายุแล้ว" };
+}
+
 function checkPromo(body) {
   const p = productOf(body.productId);
-  const pc = findPromo(body.code);
-  if (!pc) return { ok: false, error: "ไม่พบโค้ดนี้ หรือโค้ดหมดอายุแล้ว" };
-  const d = discountFor(pc, p.fastPrice);
-  return { ok: true, label: d.label, amountOff: d.off };
+  const fast = body.method !== "general";
+  const r = promoPrice(body.code, fast ? p.fastPrice : p.price, fast);
+  if (!r.ok) return r;
+  return { ok: true, label: r.label, amountOff: r.off, pct: r.pct || 0, final: r.final };
+}
+
+// ส่วนลด 100%: รับไอดีได้เลยโดยไม่ต้องชำระเงิน
+function freeClaim(body) {
+  const p = productOf(body.productId);
+  const fast = body.method !== "general";
+  const r = promoPrice(body.promo, fast ? p.fastPrice : p.price, false);
+  if (!r.ok) return r;
+  if (r.final > 0) return { ok: false, error: "โค้ดนี้ยังต้องชำระเงิน" };
+  return fulfil("PROMO:" + String(body.promo).trim().toUpperCase() + ":" + Utilities.getUuid().slice(0, 8), body.productId, 1);
 }
 
 function stripeCheckout(body) {
@@ -295,14 +354,18 @@ function stripeCheckout(body) {
     cancel_url: site,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": "thb",
-    "line_items[0][price_data][unit_amount]": String(p.fastPrice * 100),
+    "line_items[0][price_data][unit_amount]": String(Math.round(p.fastPrice * 100)),
     "line_items[0][price_data][product_data][name]": `ไอดีเซิร์ฟเวอร์ ${type} · ${name}`,
     "metadata[productId]": body.productId,
   };
   if (body.promo) {
-    const pc = findPromo(body.promo);
-    if (!pc) return { ok: false, error: "โค้ดโปรโมชั่นใช้ไม่ได้" };
-    payload["discounts[0][promotion_code]"] = pc.id;
+    const pr = promoPrice(body.promo, p.fastPrice, true);
+    if (!pr.ok) return pr;
+    if (pr.final <= 0) return { ok: false, error: "โค้ดนี้รับฟรี กดปุ่มรับไอดีได้เลย" };
+    if (pr.source === "stripe") payload["discounts[0][promotion_code]"] = pr.pc.id;
+    else payload["line_items[0][price_data][unit_amount]"] = String(Math.round(pr.final * 100));
+    payload["metadata[expected]"] = String(Math.round(pr.final * 100));
+    payload["metadata[promo]"] = String(body.promo).trim().toUpperCase();
   }
   const s = stripe("post", "checkout/sessions", payload);
   if (!s.url) return { ok: false, error: (s.error && s.error.message) || "สร้างรายการชำระเงินไม่สำเร็จ" };
@@ -318,7 +381,8 @@ function stripeConfirm(body) {
   const productId = s.metadata && s.metadata.productId;
   const p = productOf(productId);
   const gross = (s.amount_total || 0) + ((s.total_details && s.total_details.amount_discount) || 0);
-  if (gross < p.fastPrice * 100) return { ok: false, error: "ยอดชำระไม่ตรง กรุณาติดต่อร้าน" };
+  const expected = Number((s.metadata && s.metadata.expected) || p.fastPrice * 100);
+  if (gross < expected) return { ok: false, error: "ยอดชำระไม่ตรง กรุณาติดต่อร้าน" };
 
   const ref = "STRIPE:" + s.payment_intent;
   const [type, name] = productId.split("|");
@@ -345,10 +409,12 @@ function stripeQR(body) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "อีเมลไม่ถูกต้อง" };
   let amount = p.fastPrice, promo = "";
   if (body.promo) {
-    const pc = findPromo(body.promo);
-    if (!pc) return { ok: false, error: "โค้ดโปรโมชั่นใช้ไม่ได้" };
-    amount = Math.max(10, p.fastPrice - discountFor(pc, p.fastPrice).off);
-    promo = pc.code;
+    const pr = promoPrice(body.promo, p.fastPrice, true);
+    if (!pr.ok) return pr;
+    if (pr.final <= 0) return { ok: false, error: "โค้ดนี้รับฟรี กดปุ่มรับไอดีได้เลย" };
+    if (pr.final < 10) return { ok: false, error: "ยอดหลังหักส่วนลดต่ำกว่า ฿10 ซึ่ง Stripe ไม่รับ กรุณาใช้แบบทั่วไป" };
+    amount = pr.final;
+    promo = String(body.promo).trim().toUpperCase();
   }
   const pi = stripe("post", "payment_intents", {
     amount: String(Math.round(amount * 100)),
