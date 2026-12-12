@@ -5,7 +5,7 @@
  *   Stock   : ประเภท | ชื่อสินค้า | Username | Password | Status (พร้อมขาย / ขายแล้ว)
  *   History : วันที่ทำรายการ | รหัสอ้างอิงสลิป | ประเภทไอดี | (Username — สคริปต์เพิ่มให้ เพื่อให้ลูกค้าดูรหัสซ้ำได้)
  *
- * ความลับทั้งหมดเก็บใน Project Settings > Script properties (ไม่อยู่ในโค้ด ไม่อยู่ใน GitHub):
+ * ค่าตั้งค่าอ่านจาก Script properties ก่อน ถ้าไม่มีจะใช้ค่าใน SETTINGS ด้านล่าง (คีย์ลับห้ามขึ้น GitHub):
  *   EASYSLIP_KEY       คีย์ EasySlip
  *   STRIPE_SECRET_KEY  คีย์ลับ Stripe (sk_live_... หรือ sk_test_...)
  *   PROMPTPAY_ID       เบอร์หรือเลขบัตรพร้อมเพย์สำหรับสร้าง QR (แบบทั่วไป · ธนาคาร)
@@ -23,6 +23,20 @@ const PRODUCTS = {
   "EN|ดองล้วน1200โรล": { price: 100, fastPrice: 105, feat: "1,200 โรล เซิร์ฟเวอร์ EN" },
   "JP|ดองล้วน1700โรล": { price: 150, fastPrice: 155, feat: "1,700 โรล เซิร์ฟเวอร์ JP" },
 };
+
+// ค่าตั้งต้น: ถ้าใน Script properties มีค่าชื่อเดียวกัน จะใช้ค่าใน Script properties ก่อน
+// อย่าใส่คีย์ลับลงไฟล์นี้ใน GitHub (ใส่ได้เฉพาะในโปรเจกต์ Apps Script ของชีต)
+const SETTINGS = {
+  EASYSLIP_KEY: "",
+  STRIPE_SECRET_KEY: "",
+  PROMPTPAY_ID: "0638243703",
+  TRUEMONEY_NUMBER: "0638243703",
+  RECEIVER_NAME: "ปภาดา,Prapada",
+  SITE_URL: "",
+};
+function setting(name) {
+  return PropertiesService.getScriptProperties().getProperty(name) || SETTINGS[name] || "";
+}
 
 const STOCK_SHEET = "Stock";
 const HISTORY_SHEET = "History";
@@ -66,13 +80,12 @@ function getStock() {
     const p = PRODUCTS[key];
     return { id: key, type, name, price: p.price, fastPrice: p.fastPrice, feat: p.feat || "", stock: counts[key] || 0 };
   });
-  const props = PropertiesService.getScriptProperties();
   return {
     ok: true,
     products,
-    promptpay: props.getProperty("PROMPTPAY_ID") || "",
-    truemoney: props.getProperty("TRUEMONEY_NUMBER") || "",
-    stripe: !!props.getProperty("STRIPE_SECRET_KEY"),
+    promptpay: setting("PROMPTPAY_ID") || "",
+    truemoney: setting("TRUEMONEY_NUMBER") || "",
+    stripe: !!setting("STRIPE_SECRET_KEY"),
   };
 }
 
@@ -166,8 +179,7 @@ function easyslip(kind, image, key) {
 
 function verifySlip(body) {
   const p = productOf(body.productId);
-  const props = PropertiesService.getScriptProperties();
-  const key = props.getProperty("EASYSLIP_KEY");
+  const key = setting("EASYSLIP_KEY");
   if (!key) return { ok: false, error: "ยังไม่ได้ตั้งค่า EasySlip" };
   const image = String(body.image || "");
 
@@ -203,11 +215,11 @@ function verifySlip(body) {
   // ตรวจว่าโอนเข้าบัญชีร้าน: ชื่อผู้รับต้องมีคำใน RECEIVER_NAME (ใส่ได้หลายคำ คั่นด้วย ,)
   // TrueMoney ตรวจเลขท้าย 4 ตัวของเบอร์ผู้รับด้วย ถ้า EasySlip ส่งมา
   const rc = d.receiver || {};
-  const want = (props.getProperty("RECEIVER_NAME") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const want = (setting("RECEIVER_NAME") || "").split(",").map((x) => x.trim()).filter(Boolean);
   const names = isTW ? String(rc.name || "") : [rc.account && rc.account.name && rc.account.name.th, rc.account && rc.account.name && rc.account.name.en, rc.displayName, rc.name].filter(Boolean).join(" ");
   const nameOk = !want.length || want.some((w) => names.toLowerCase().indexOf(w.toLowerCase()) !== -1);
   let phoneOk = true;
-  const tm = (props.getProperty("TRUEMONEY_NUMBER") || "").replace(/\D/g, "");
+  const tm = (setting("TRUEMONEY_NUMBER") || "").replace(/\D/g, "");
   const rp = String(rc.phone || "").replace(/\D/g, "");
   if (isTW && tm && rp.length >= 4) phoneOk = tm.slice(-4) === rp.slice(-4);
   if (!nameOk || !phoneOk) return { ok: false, error: "บัญชีผู้รับในสลิปไม่ใช่บัญชีของร้าน" };
@@ -217,7 +229,7 @@ function verifySlip(body) {
 
 // ---------------- Fast Track: Stripe (PromptPay หรือบัตร) ----------------
 function stripe(method, path, payload) {
-  const key = PropertiesService.getScriptProperties().getProperty("STRIPE_SECRET_KEY");
+  const key = setting("STRIPE_SECRET_KEY");
   if (!key) throw new Error("ยังไม่ได้ตั้งค่า Stripe");
   const opt = { method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + key } };
   if (payload) opt.payload = payload;
@@ -254,7 +266,7 @@ function stripeCheckout(body) {
   const email = String(body.email || "");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "อีเมลไม่ถูกต้อง" };
 
-  const site = PropertiesService.getScriptProperties().getProperty("SITE_URL") || body.returnUrl;
+  const site = setting("SITE_URL") || body.returnUrl;
   const [type, name] = body.productId.split("|");
   const payload = {
     mode: "payment",
