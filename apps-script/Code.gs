@@ -247,7 +247,7 @@ function verifySlip(body) {
 function stripe(method, path, payload) {
   const key = setting("STRIPE_SECRET_KEY");
   if (!key) throw new Error("ยังไม่ได้ตั้งค่า Stripe");
-  const opt = { method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + key } };
+  const opt = { method, muteHttpExceptions: true, headers: { Authorization: "Bearer " + key, "Stripe-Version": "2024-06-20" } };
   if (payload) opt.payload = payload;
   return JSON.parse(UrlFetchApp.fetch("https://api.stripe.com/v1/" + path, opt).getContentText());
 }
