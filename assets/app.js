@@ -83,7 +83,7 @@
       <ellipse cx="150" cy="222" rx="124" ry="168" fill="none" stroke="url(#g${id})" stroke-width="9"/>
       <ellipse cx="150" cy="222" rx="112" ry="154" fill="none" stroke="url(#g${id})" stroke-width="2"/>
       ${studs}
-      <ellipse cx="150" cy="222" rx="104" ry="146" fill="url(#i${id})"/>
+      <ellipse cx="150" cy="222" rx="104" ry="146" fill="url(#i${id})" opacity=".88"/>
       <g clip-path="url(#c${id})" fill="${c1}">
         <path d="M30 170 C90 140 150 200 280 150 L280 175 C150 225 90 165 30 195Z" opacity=".22"/>
         <path d="M20 250 C100 215 170 280 290 230 L290 255 C170 305 100 240 20 275Z" opacity=".18"/>
